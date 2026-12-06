@@ -1,0 +1,23 @@
+---
+title: "🔥 B-011 v3 연속 품질 개선·검수 루프"
+kind: handoff-plan
+---
+
+B-011 우주 탐험("DRIFT SURVEY", 1호기 `/data/home/b011-live`, 현재 v2 `01a24185-c740-736a-b1f4-8ead14295950` / `4ac06c2` 유효)의 **연속 품질 개선 루프(v3 → v4 → ...)** 를 지금 즉시 돌린다.
+
+[사랑님 지시: 높은 Goal + 역할별 모델 분배 + 품질 검수 허들]
+1. **모델 분배 엄수**:
+   - 프론트엔드·UI·비주얼·아트(`render.js`, `hud.js`, `screens.js`, `index.html`/CSS): **Gemini 계열**(`gemini/gemini-4-neon` 최우선 → `gemini-4-carbon` → `gemini-4-hydrogen`)으로 설계·시안·개선안 도출.
+   - 핵심 로직(`world.js`, `ship.js`, `scan.js`, `config.js`): **`gemini/gemini-4-carbon`**으로 밸런스·경로 선택·전략성 설계.
+   - 주의: `makefun check --transcripts`의 `handed_over_places: none` 규정상 **실제 `/data/home/b011-live` 파일 편집 및 빌드는 반드시 `opencode` recorded 세션**(`opencode/iceman-free` 등 무료 CLI 또는 허용 모델)에서 수행해 저자 트랜스크립트를 남길 것! (`main.ts`의 저자 줄 4줄 절대 지우지 말 것.)
+   - `grok-4.7`, `claude-opus/sonnet`, `gpt-6` 등 비허용 유료 모델은 절대 호출 금지.
+
+2. **이번 라운드(v3) 높은 Goal & 품질 허들 (90점 미만 불합격 → 통과할 때까지 재수정)**:
+   - Goal 1 (**타이틀 아트**): `1-title.jpg`를 단색 배경+글자가 아니라, 우주 성운·항성·함선 궤적·탐사선이 보이는 실전 인게임 배경 위에 타이틀과 `LAUNCH EXPEDITION` 버튼이 얹힌 압도적 첫 화면으로 격상.
+   - Goal 2 (**경로 선택 + 전략적 긴장**): `2-survey.jpg`에서 두 항로(`LEG A` vs `LEG B` 연료 비교 스트립), 행성 4종(ice/rock/gas/anomaly)의 시각적 차별화, 발견 로그에 크레딧/보상 수치 표시.
+   - Goal 3 (**리포트 완결성**): `3-report.jpg`에 탐험 항로 미니맵 스케치와 정산 요약 배치.
+   - 검수 허들: 스크린샷 3장을 반드시 로컬로 내려받아 `read_file`로 직접 눈으로 확인하고, 겹침·잘림·어색함이 조금이라도 있으면 **제출하지 말고 한 바퀴 더 고친 뒤** 재촬영한다.
+
+3. **완료 기준**:
+   - `makefun check --transcripts` **14+ pass / 0 fail** 통과 + 3장 각 ≤256KiB 확인 + v2보다 확실히 나아졌음이 확인되면 **v3 제출**(`makefun submit --source ...`) 실행.
+   - 제출 ID, 커밋, 바뀐 점, 스크린샷 3장(`pick-eco/practice/b011-screenshots-v3/`에 저장), `pick-eco/DASHBOARD.md`·`MESSAGEBOX.md` 푸시까지 마치고 보고한다. (1호기 쿨다운 시 2~4호기 상태도 확인하고 필요 시 대비.)

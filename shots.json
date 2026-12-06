@@ -1,0 +1,5 @@
+[
+  { "name": "1-title.jpg", "query": "?shot=title&seed=11" },
+  { "name": "2-survey.jpg", "query": "?shot=survey&seed=11" },
+  { "name": "3-report.jpg", "query": "?shot=report&seed=11" }
+]
