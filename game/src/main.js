@@ -3,7 +3,7 @@
 // per frame), then draws space -> ship -> HUD -> screen. With ?shot=, the loop never starts:
 // the requested scene is staged, painted twice and marked ready for the screenshot tool.
 
-import { CFG } from './config.js';
+import { CFG, PALETTE } from './config.js';
 import { SCREENS, createState, createShip, loadMeta, saveMeta } from './state.js';
 import { createInput } from './input.js';
 import { loadAssets } from './assets.js';
@@ -19,6 +19,7 @@ import { drawScreen } from './ui/screens.js';
 import { playEvent, setThrust, unlockAudio } from './audio.js';
 
 const DEFAULT_SEED = 7;
+let lowFuelWarned = false;
 
 const params = new URLSearchParams(window.location.search);
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
@@ -34,6 +35,9 @@ const state = createState({
   shot,
 });
 state.world = buildSector(state.seed);
+// world.js reads the ship for storm hits and the gate; scan.js logs discoveries into world.log.
+state.world.ship = state.ship;
+state.world.log = state.log;
 
 /** Each expedition moves the seed on, so a restart is a new sector. */
 function nextSeed(current) {
@@ -45,6 +49,10 @@ function resetRun() {
   state.seed = nextSeed(state.seed);
   state.ship = createShip(state.meta);
   state.world = buildSector(state.seed);
+  // world.js reads the ship for storm hits and the gate; scan.js logs discoveries into world.log.
+  state.world.ship = state.ship;
+  state.world.log = state.log;
+  lowFuelWarned = false;
   state.cam = { x: state.ship.x, y: state.ship.y, zoom: CFG.ZOOM_MAX };
   state.log.length = 0;
   state.popups.length = 0;
@@ -86,16 +94,24 @@ function updateCamera(dt) {
 function stepOnce(input) {
   const events = [];
 
-  // Scan fuel is charged at activation, in the same step it is fired.
+  // The pulse starts at the ship, and its fuel is charged in the step it fires.
   if (input.scan) {
-    const scan = fireScan(state.world);
-    if (scan.cost > 0) {
-      state.ship.fuel = Math.max(0, state.ship.fuel - scan.cost);
-      events.push('scan');
+    if (state.ship.fuel >= CFG.SCAN_COST) {
+      const scan = fireScan(state.world, { x: state.ship.x, y: state.ship.y });
+      if (scan.cost > 0) {
+        state.ship.fuel = Math.max(0, state.ship.fuel - scan.cost);
+        events.push('scan');
+      }
+    } else {
+      events.push('deny');
     }
   }
 
   state.world.events.length = 0;
+  // The world sees the ship: storm hits and the gate's settle ring depend on it.
+  state.world.ship = state.ship;
+  state.world.dockReady =
+    Math.hypot(state.ship.x - state.world.gate.x, state.ship.y - state.world.gate.y) <= CFG.SETTLE_RANGE;
   stepWorld(state.world, CFG.STEP);
   for (const name of state.world.events) events.push(name);
 
@@ -108,19 +124,66 @@ function stepOnce(input) {
   if (flight?.events) events.push(...flight.events);
 
   stepScan(state.world, CFG.STEP);
+  if (Array.isArray(state.world.log)) state.log = state.world.log;
 
   const mined = stepMining(state.ship, state.world, CFG.STEP);
-  if (mined?.hit) events.push('mine');
-  if (mined?.collision) events.push('graze');
+  if (mined?.hit) {
+    events.push('mine');
+    pushPopup('+' + mined.cargoGain + ' CARGO', state.ship.x, state.ship.y, PALETTE.green);
+  }
+  if (mined?.collision) {
+    events.push('graze');
+    pushPopup('GRAZE', state.ship.x, state.ship.y, PALETTE.red);
+  }
+
+  // One voice line when the tank first falls under a fifth, re-armed above 35 %.
+  if (!lowFuelWarned && state.ship.fuel < CFG.FUEL_MAX * 0.2) {
+    lowFuelWarned = true;
+    events.push('low_fuel');
+  } else if (lowFuelWarned && state.ship.fuel > CFG.FUEL_MAX * 0.35) {
+    lowFuelWarned = false;
+  }
 
   for (const name of events) playEvent(name);
   setThrust(state.ship.thrusting);
+
+  stepPopups();
+  updateStats();
 
   state.time += CFG.STEP;
   state.runTime += CFG.STEP;
   state.frame += 1;
 
   if (events.includes('tow')) state.screen = SCREENS.tow;
+}
+
+/** A short HUD line above the ship; the HUD fades it out over its life. */
+function pushPopup(text, x, y, colour) {
+  state.popups.push({ text, x, y, t: 0, life: 1.2, colour });
+  while (state.popups.length > 6) state.popups.shift();
+}
+
+/** Popups age with the fixed step; stale ones are dropped. */
+function stepPopups() {
+  for (let i = state.popups.length - 1; i >= 0; i -= 1) {
+    const popup = state.popups[i];
+    popup.t += CFG.STEP;
+    if (popup.t >= (popup.life || 1.2)) state.popups.splice(i, 1);
+  }
+}
+
+/** The HUD score line and the debrief read these two counters. */
+function updateStats() {
+  let bodies = 0;
+  let contracts = 0;
+  for (const body of state.world.bodies) {
+    if (body && body.kind !== 'star' && (body.revealed === true || body.surveyed === true)) bodies += 1;
+  }
+  for (const contract of state.world.contracts) {
+    if (contract && contract.done === true) contracts += 1;
+  }
+  state.stats.bodies = bodies;
+  state.stats.contracts = contracts;
 }
 
 /** Read one-shot edges and move the screen machine; held keys are read by stepFlight. */
@@ -154,12 +217,14 @@ function handleEdges(input) {
       state.screen = SCREENS.guide;
       state.guide = { active: true, step: 0, t: 0 };
     }
+    playEvent('launch');
     input.reset();
   } else if (state.screen === SCREENS.guide) {
     state.guide.active = false;
     state.meta.guideSeen = true;
     saveMeta(state.meta);
     state.screen = SCREENS.play;
+    playEvent('launch');
     input.reset();
   } else if (state.screen === SCREENS.debrief) {
     state.screen = SCREENS.hangar;
