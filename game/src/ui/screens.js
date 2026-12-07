@@ -341,7 +341,7 @@ function formatRowValue(value) {
 function drawDebrief(ctx, state, W, H) {
   fillRect(ctx, 0, 0, W, H, PALETTE.space, 0.8);
   const panelW = 760;
-  const panelH = 600;
+  const panelH = 440;
   const px = (W - panelW) / 2;
   const py = (H - panelH) / 2;
   fillRect(ctx, px, py, panelW, panelH, PALETTE.space, 0.35);
