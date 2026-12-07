@@ -113,6 +113,30 @@ for (const seed of seeds) {
   console.log(`  seed ${seed}: bodies=${bodies.length} hotspots=${hotspots.length} contract=${contractTarget} storm=${hasStorm} flare=${hasFlare ? `at=${flare.at}` : 'none'}`);
 }
 
+console.log('\n== A2. spawn and opening scan ==');
+const seedsA2 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+for (const seed of seedsA2) {
+  let world;
+  try {
+    world = buildSector(seed);
+  } catch (e) {
+    check(`a2-err seed ${seed} buildSector throws`, false, String(e && e.message || e));
+    continue;
+  }
+  const nonStar = (world.bodies || []).filter((b) => b && b.kind !== 'star');
+  const dists = nonStar.map((b) => dist(b.x, b.y, world.gate.x, world.gate.y));
+  const minD = dists.length > 0 ? Math.min(...dists) : Infinity;
+  const close = dists
+    .map((d, i) => ({ d, b: nonStar[i] }))
+    .filter((x) => x.d < 200)
+    .map((x) => `${x.b.id}@${x.d.toFixed(1)}`);
+  const minDetail = dists.length > 0 ? `min=${minD.toFixed(1)} dists=[${dists.map((d) => d.toFixed(1)).join(',')}]` : 'no non-star bodies';
+  check(`a2-780 seed ${seed} at least one non-star within 780 of gate`, minD <= 780, minDetail);
+  check(`a2-200 seed ${seed} no non-star within 200 of gate`, close.length === 0, close.length > 0 ? close.join(', ') : `min=${minD.toFixed(1)}`);
+  const revealedCount = nonStar.filter((b) => b.revealed === true).length;
+  check(`a2-revealed seed ${seed} revealed>=1`, revealedCount >= 1, `revealed=${revealedCount}`);
+}
+
 // a10: bad seeds should not throw and return 7..9 bodies
 for (const bad of [undefined, 0, -5]) {
   let w = null;

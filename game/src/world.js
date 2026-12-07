@@ -391,7 +391,15 @@ export function buildSector(seed = 7) {
     else if (i === 2) kind = 'belt';
     else kind = pickKind(rng);
 
-    let a = CFG.ORBIT_MIN + rng() * (CFG.ORBIT_MAX - CFG.ORBIT_MIN);
+    let a;
+    let phase;
+    if (i === 0) {
+      a = 420 + rng() * 200;
+      phase = 0;
+    } else {
+      a = CFG.ORBIT_MIN + rng() * (CFG.ORBIT_MAX - CFG.ORBIT_MIN);
+      phase = rng();
+    }
     a = spacedA(a, world.bodies);
     // Ensure the body cannot start inside the star.
     const r = radiusFor(kind, rng);
@@ -402,10 +410,18 @@ export function buildSector(seed = 7) {
 
     const e = eccentricityFor(kind, rng);
     const inclination = (rng() - 0.5) * 0.4;
-    const phase = rng();
     const period = Math.max(20, LOCAL.TAU * Math.sqrt((a * a * a) / CFG.MU_STAR));
     const orbit = { cx: star.x, cy: star.y, a, e, phase, period, inclination };
-    const pos = keplerPos(orbit, 0);
+    let pos = keplerPos(orbit, 0);
+    // Keep spawn point clear of the gate and the opening scan visible (phase nudged only).
+    if (kind !== 'star') {
+      let attempts = 0;
+      while (dist(pos.x, pos.y, gate.x, gate.y) < 200 && attempts < 30) {
+        orbit.phase += 0.12;
+        pos = keplerPos(orbit, 0);
+        attempts++;
+      }
+    }
     const resource = pick(rng, LOCAL.RESOURCES[kind]);
     const rich = rng() < LOCAL.RICH_BODY_CHANCE;
     const revealed = dist(pos.x, pos.y, gate.x, gate.y) <= 700;
