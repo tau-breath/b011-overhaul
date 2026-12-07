@@ -1,3 +1,4 @@
+// Entry wrapper: the game/ tree and the four entry frames go to /output and the dossier is built here.
 // DRIFT SURVEY: a drift-and-fuel space survey game handed in as plain static files. game/ holds
 // the files a desktop browser opens, screenshots/ holds three frames (the first by name the cover),
 // and dossier.json is the summary the judge reads.
@@ -33,7 +34,8 @@ try {
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
-  const summary = { entry: 'DRIFT SURVEY', output: out, dossierBytes: lstatSync(join(out, 'dossier.json')).size };
+  const dossierBytes = lstatSync(join(out, 'dossier.json')).size;
+  const summary = { entry: 'DRIFT SURVEY', output: out, dossierBytes };
   console.log('drift-survey entry', JSON.stringify(summary));
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
