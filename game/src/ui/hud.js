@@ -103,7 +103,7 @@ export function drawHUD(ctx, state) {
   const units = Number(cargo.units) || 0;
   const value = Math.round(Number(cargo.value) || 0);
   label(ctx, 'CARGO', px, py, PALETTE.cyan, 'left', 0.5);
-  py += 14;
+  py += 16;
   let cargoStr = units + ' u · ' + value + ' CR';
   if (units > (Number(CFG.CARGO_OVERLOAD) || 0)) cargoStr += ' · OVERLOAD';
   text(ctx, cargoStr, px, py, 14, units > (Number(CFG.CARGO_OVERLOAD) || 0) ? PALETTE.red : PALETTE.cyan, 'left', 0.9);
@@ -134,9 +134,9 @@ export function drawHUD(ctx, state) {
   const rx = 1256;
   let ry = 24;
   const speed = Math.hypot(Number(ship.vx) || 0, Number(ship.vy) || 0);
-  text(ctx, String(Math.round(speed)), rx, ry - 6, 26, PALETTE.cyan, 'right', 1);
-  label(ctx, 'SPEED u/s', rx, ry + 22, PALETTE.cyan, 'right', 0.45);
-  ry += 46;
+  text(ctx, String(Math.round(speed)), rx, ry - 4, 26, PALETTE.cyan, 'right', 1);
+  label(ctx, 'SPEED u/s', rx, ry + 24, PALETTE.cyan, 'right', 0.45);
+  ry += 56;
 
   // V-WINDOW
   let nearest = null;
@@ -153,7 +153,7 @@ export function drawHUD(ctx, state) {
     }
   }
   label(ctx, 'V-WINDOW', rx, ry, PALETTE.cyan, 'right', 0.45);
-  ry += 18;
+  ry += 22;
 
   if (nearest && nearestDist <= 600) {
     const vStar = Number(nearest.vStar) || 0;
@@ -185,18 +185,18 @@ export function drawHUD(ctx, state) {
     ctx.fillStyle = inBand ? PALETTE.cyan : PALETTE.red;
     ctx.fillRect(mx - 1.5, ry - 1, 3, barH + 2);
     ctx.restore();
-    ry += barH + 8;
+    ry += barH + 10;
     label(ctx, 'CUT WINDOW · IDEAL ' + Math.round(vStar) + ' u/s', rx, ry, PALETTE.cyan, 'right', 0.45);
-    ry += 20;
+    ry += 26;
     // cut hint
     const inMineRange = nearestDist <= (Number(CFG.MINE_RADIUS) || 34) + 60;
     if (speed > (Number(CFG.MINE_GRAZE_V) || 380)) {
-      text(ctx, 'TOO FAST — GRAZE', rx, ry, 16, PALETTE.red, 'right', 1);
-      ry += 22;
+      text(ctx, 'TOO FAST — GRAZE', rx, ry, 15, PALETTE.red, 'right', 1);
+      ry += 28;
     } else if (inMineRange && inBand) {
       const blink = 0.5 + 0.5 * Math.sin(time * 4);
-      text(ctx, 'CUT NOW', rx, ry, 16, PALETTE.green, 'right', Math.max(0.25, blink));
-      ry += 22;
+      text(ctx, 'CUT NOW', rx, ry, 15, PALETTE.green, 'right', Math.max(0.25, blink));
+      ry += 28;
     }
   } else {
     text(ctx, 'NO HOTSPOT IN RANGE', rx, ry, 14, PALETTE.gold, 'right', 1);

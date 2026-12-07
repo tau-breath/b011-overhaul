@@ -347,8 +347,8 @@ function drawDebrief(ctx, state, W, H) {
   fillRect(ctx, px, py, panelW, panelH, PALETTE.space, 0.35);
   rectStroke(ctx, px, py, panelW, panelH, PALETTE.cyan, 0.5, 1.5);
 
-  setFont(ctx, 32, 1, PALETTE.cyan, 'center', 'top');
-  ctx.fillText('EXPEDITION DEBRIEF', W / 2, py + 26);
+  setSerif(ctx, 34, 1, PALETTE.cyan, 'center', 'top');
+  ctx.fillText('Expedition debrief', W / 2, py + 22);
 
   const rows = Array.isArray(state && state.settleRows) ? state.settleRows : [];
   let y = py + 92;
@@ -364,9 +364,11 @@ function drawDebrief(ctx, state, W, H) {
       const label = String(row.label ?? 'ROW');
       const value = row.value;
       const col = rowColor(value);
-      setFont(ctx, 18, 0.95, PALETTE.cyan, 'left', 'top');
-      ctx.fillText(label, leftX, y);
-      setFont(ctx, 18, 1, col, 'right', 'top');
+      setFont(ctx, 14, 0.55, PALETTE.cyan, 'left', 'top');
+      ctx.letterSpacing = '1.1px';
+      ctx.fillText(label, leftX, y + 3);
+      ctx.letterSpacing = '0px';
+      setFont(ctx, 17, 1, col, 'right', 'top');
       ctx.fillText(formatRowValue(value), rightX, y);
       y += 30;
     }
@@ -375,21 +377,21 @@ function drawDebrief(ctx, state, W, H) {
   line(ctx, leftX, y + 6, rightX, y + 6, PALETTE.cyan, 0.35, 1);
   y += 24;
   const total = Math.round(Number(state && state.settleTotal) || 0);
-  setFont(ctx, 30, 1, PALETTE.gold, 'right', 'top');
-  ctx.fillText('TOTAL ' + total + ' CR', rightX, y);
+  setSerif(ctx, 36, 1, PALETTE.gold, 'right', 'top');
+  ctx.fillText('TOTAL ' + total + ' CR', rightX, y - 6);
 
   const banked = Math.round(total * (Number(CFG.HANGAR_SHARE) || 0));
   const best = Math.round(Number(state && state.meta && state.meta.best) || 0);
   const ship = (state && state.ship) || {};
-  setFont(ctx, 14, 0.9, PALETTE.cyan, 'right', 'top');
-  ctx.fillText('BANKED TO HANGAR ' + banked + ' CR · BEST ' + best, rightX, y + 42);
-  setFont(ctx, 16, 0.9, PALETTE.cyan, 'right', 'top');
-  ctx.fillText('HULL ' + Math.round((Number(ship.hull) || 0) / ((CFG && CFG.HULL_MAX) || 1) * 100) + '% · RUN TIME ' + Math.round(Number(state && state.runTime) || 0) + 's · GRAZES ' + (Number(ship.grazes) || 0), rightX, y + 66);
+  setFont(ctx, 14, 0.9, PALETTE.cyan, 'left', 'top');
+  ctx.fillText('BANKED TO HANGAR ' + banked + ' CR · BEST ' + best, leftX, y + 4);
+  setFont(ctx, 14, 0.8, PALETTE.cyan, 'left', 'top');
+  ctx.fillText('HULL ' + Math.round((Number(ship.hull) || 0) / ((CFG && CFG.HULL_MAX) || 1) * 100) + '% · RUN TIME ' + Math.round(Number(state && state.runTime) || 0) + 's · GRAZES ' + (Number(ship.grazes) || 0), leftX, y + 26);
 
   // Discovery log on left under rows
   const log = Array.isArray(state && state.log) ? state.log : [];
   const start = Math.max(0, log.length - 8);
-  let ly = y + 98;
+  let ly = y + 92;
   setFont(ctx, 14, 0.75, PALETTE.cyan, 'left', 'top');
   ctx.fillText('DISCOVERY LOG', leftX, ly);
   ly += 20;
