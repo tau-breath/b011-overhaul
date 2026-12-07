@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
 
+const ENTRY_SUMMARY_TAG = 'drift-survey entry';
+
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
@@ -36,7 +38,7 @@ try {
   );
   const dossierBytes = lstatSync(join(out, 'dossier.json')).size;
   const summary = { entry: 'DRIFT SURVEY', output: out, dossierBytes };
-  console.log('drift-survey entry', JSON.stringify(summary));
+  console.log(ENTRY_SUMMARY_TAG, JSON.stringify(summary));
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
