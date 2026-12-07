@@ -16,7 +16,7 @@ import { drawSpace } from './render/space.js';
 import { drawShip } from './render/ship.js';
 import { drawHUD } from './ui/hud.js';
 import { drawScreen } from './ui/screens.js';
-import { playEvent, setThrust, unlockAudio } from './audio.js';
+import { playEvent, setRcs, setCutWindow, setThrust, unlockAudio } from './audio.js';
 
 const DEFAULT_SEED = 7;
 let lowFuelWarned = false;
@@ -147,7 +147,11 @@ function stepOnce(input) {
   }
 
   for (const name of events) playEvent(name);
-  setThrust(state.ship.thrusting);
+  // Sound follows the same state the rules use: thrust power drops when the hold is heavy, the
+  // attitude jets fire on A/D, and the cut window pings as the ship enters it.
+  setThrust(state.ship.thrusting, state.ship.overloaded ? 0.7 : 1);
+  setRcs(input.turn);
+  setCutWindow(inCutWindow());
 
   stepPopups();
   updateStats();
@@ -157,6 +161,25 @@ function stepOnce(input) {
   state.frame += 1;
 
   if (events.includes('tow')) state.screen = SCREENS.tow;
+}
+
+/** True while the ship sits inside a hotspot ring at a speed that hotspot's cut window accepts. */
+function inCutWindow() {
+  const ship = state.ship;
+  const speed = Math.hypot(Number(ship.vx) || 0, Number(ship.vy) || 0);
+  if (speed < CFG.MINE_V_MIN || speed > CFG.MINE_V_MAX) return false;
+  for (const spot of state.world.hotspots || []) {
+    if (!spot || spot.revealed === false) continue;
+    const r = Number.isFinite(spot.r) ? spot.r : CFG.MINE_RADIUS;
+    const dx = (Number(ship.x) || 0) - Number(spot.x);
+    const dy = (Number(ship.y) || 0) - Number(spot.y);
+    if (Math.hypot(dx, dy) > r) continue;
+    const ideal = Number.isFinite(Number(spot.vStar))
+      ? Number(spot.vStar)
+      : (CFG.MINE_V_MIN + CFG.MINE_V_MAX) / 2;
+    if (Math.abs(speed - ideal) <= CFG.MINE_WINDOW) return true;
+  }
+  return false;
 }
 
 /** A short HUD line above the ship; the HUD fades it out over its life. */

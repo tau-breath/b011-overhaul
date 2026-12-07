@@ -328,8 +328,12 @@ async function main() {
     setThrust(true);
     await drain();
     await drain();
-    const baseline = audioStats().live; // must be 4 (master gain + engine oscillator + filter + gain)
-    const baselineOk = baseline === 4;
+    const baseline = audioStats().live; // master + the persistent engine bed; no one-shot survives
+    setThrust(false);
+    setThrust(true);
+    await drain();
+    // Re-igniting must reuse the one engine, not build a second one.
+    const baselineOk = baseline >= 4 && audioStats().live === baseline;
     const events = ['scan','mine','graze','settle','buy','deny','collide','sling','scoop','fuel_dead','tow','fuel_buy','repair_buy','flare_warn','flare_burn','flare_end','storm_hit','reveal','low_fuel','launch'];
     const ctx = window.__fakeAudioCtx;
     for (const name of events) {
@@ -363,14 +367,22 @@ async function main() {
     // We may already be unlocked from check 10; still verify setScene behavior.
     setScene('play');
     const a = audioStats().bgm;
+    const p1 = audioStats().bedPlays;
     setScene('play');
     const a2 = audioStats().bgm;
+    const p2 = audioStats().bedPlays;
     setScene('hangar');
     const b = audioStats().bgm;
+    const p3 = audioStats().bedPlays;
     setScene('hangar');
     const b2 = audioStats().bgm;
-    check('audio-scene', a === 'bgm_explore' && a2 === 'bgm_explore' && b === 'bgm_hangar' && b2 === 'bgm_hangar',
-      `play=${a}/${a2} hangar=${b}/${b2}`);
+    const p4 = audioStats().bedPlays;
+    // The same scene never re-triggers the bed; only a real bed change asks for a new start.
+    const stable = p2 === p1 && p4 === p3;
+    const single = audioStats().beds.length <= 1;
+    check('audio-scene',
+      a === 'bgm_explore' && a2 === 'bgm_explore' && b === 'bgm_hangar' && b2 === 'bgm_hangar' && stable && single,
+      `play=${a}/${a2} hangar=${b}/${b2} plays=${p1}/${p2}/${p3}/${p4} beds=${audioStats().beds.length}`);
   }
 
   // 13. colour-palette

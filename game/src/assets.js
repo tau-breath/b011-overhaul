@@ -158,12 +158,75 @@ export function loadAssets(onProgress) {
     });
 }
 
-/** Start one looping track at a modest level; a missing track leaves the synth in charge. */
+// ---- one bed, one track -------------------------------------------------------------------
+// A scene change may ask for another bed. `activeBgm` is the single slot: every other bed is stopped
+// before the new one starts, and a track that is already playing is left alone instead of being
+// re-triggered, so two loops can never stack (hangar playing over explore was exactly that bug).
+let activeBgm = null;
+
+/** Every key that has been used as a bed (the manifest may arrive after the first play). */
+const bgmKeys = new Set();
+
+function bedKeys() {
+  const keys = new Set(bgmKeys);
+  const group = (store.state.manifest && store.state.manifest.bgm) || {};
+  for (const key of Object.keys(group)) keys.add(key);
+  return keys;
+}
+
+/** Pause and rewind every bed except `keep`. Returns how many were stopped. */
+export function pauseBgmExcept(keep) {
+  let stopped = 0;
+  for (const key of bedKeys()) {
+    if (key === keep) continue;
+    const el = store.audio.get(key);
+    if (!el) continue;
+    if (!el.paused) {
+      try {
+        el.pause();
+        el.currentTime = 0;
+      } catch (e) {}
+      stopped += 1;
+    }
+  }
+  return stopped;
+}
+
+/** Keys whose bed element is playing right now (empty while autoplay is still locked). */
+export function playingBgmKeys() {
+  const playing = [];
+  for (const key of bedKeys()) {
+    const el = store.audio.get(key);
+    if (el && !el.paused) playing.push(key);
+  }
+  return playing;
+}
+
+/** Start one looping bed at a modest level; the previous bed is stopped first. */
 export function playBgm(key, volume = 0.35) {
   const audio = getAudio(key);
-  if (!audio) return false;
+  bgmKeys.add(key);
+  pauseBgmExcept(key);
+  if (!audio) {
+    activeBgm = null;
+    return false;
+  }
+  activeBgm = key;
   audio.loop = true;
+  audio.muted = false;
   audio.volume = volume;
-  audio.play().catch(() => {});
+  if (audio.paused) {
+    try {
+      audio.currentTime = 0;
+    } catch (e) {}
+    const started = audio.play();
+    if (started && started.catch) started.catch(() => {});
+  }
   return true;
+}
+
+/** Stop the bed entirely (a paused screen keeps it; this is the hard stop). */
+export function stopBgm() {
+  pauseBgmExcept(null);
+  activeBgm = null;
 }

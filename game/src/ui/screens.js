@@ -162,6 +162,8 @@ function drawTitleBackground(ctx, state, W, H) {
   }
 
   const vid = getVideo('intro_warp');
+  // The bed carries the music: the warp clip is a picture only and stays muted.
+  if (vid) vid.muted = true;
   if (vid && vid.readyState >= 2) {
     try {
       drawCover(ctx, vid, 0, 0, W, H, 0.35);
