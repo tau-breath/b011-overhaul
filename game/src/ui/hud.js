@@ -138,7 +138,7 @@ export function drawHUD(ctx, state) {
     }
   }
   text(ctx, 'V-WINDOW', rx, ry, 14, PALETTE.cyan, 'right', 1);
-  ry += 18;
+  ry += 20;
 
   if (nearest && nearestDist <= 600) {
     const vStar = Number(nearest.vStar) || 0;
@@ -170,29 +170,30 @@ export function drawHUD(ctx, state) {
     ctx.fillStyle = inBand ? PALETTE.cyan : PALETTE.red;
     ctx.fillRect(mx - 1.5, ry - 1, 3, barH + 2);
     ctx.restore();
-    ry += barH + 4;
+    ry += barH + 8;
     text(ctx, 'CUT WINDOW v* ' + Math.round(vStar), rx, ry, 14, PALETTE.cyan, 'right', 1);
-    ry += 18;
+    ry += 20;
     // cut hint
     const inMineRange = nearestDist <= (Number(CFG.MINE_RADIUS) || 34) + 60;
     if (speed > (Number(CFG.MINE_GRAZE_V) || 380)) {
       text(ctx, 'TOO FAST — GRAZE', rx, ry, 16, PALETTE.red, 'right', 1);
+      ry += 22;
     } else if (inMineRange && inBand) {
       const blink = 0.5 + 0.5 * Math.sin(time * 4);
       text(ctx, 'CUT NOW', rx, ry, 16, PALETTE.green, 'right', Math.max(0.25, blink));
+      ry += 22;
     }
   } else {
     text(ctx, 'NO HOTSPOT IN RANGE', rx, ry, 14, PALETTE.gold, 'right', 1);
-    ry += 18;
+    ry += 20;
   }
 
   // Scan hint
-  const scanY = ry + 8;
   const scanCost = Number(CFG.SCAN_COST) || 2;
   if (fuel < scanCost) {
-    text(ctx, 'SPACE · SCAN 2 FUEL', rx, scanY, 14, PALETTE.red, 'right', 0.5);
+    text(ctx, 'SPACE · SCAN 2 FUEL', rx, ry, 14, PALETTE.red, 'right', 0.5);
   } else {
-    text(ctx, 'SPACE · SCAN 2 FUEL', rx, scanY, 14, PALETTE.cyan, 'right', 0.8);
+    text(ctx, 'SPACE · SCAN 2 FUEL', rx, ry, 14, PALETTE.cyan, 'right', 0.8);
   }
 
   // Bottom-left discovery log

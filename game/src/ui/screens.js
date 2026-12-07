@@ -365,13 +365,16 @@ function drawDebrief(ctx, state, W, H) {
 
   const banked = Math.round(total * (Number(CFG.HANGAR_SHARE) || 0));
   const best = Math.round(Number(state && state.meta && state.meta.best) || 0);
+  const ship = (state && state.ship) || {};
   setFont(ctx, 14, 0.9, PALETTE.cyan, 'right', 'top');
   ctx.fillText('BANKED TO HANGAR ' + banked + ' CR · BEST ' + best, rightX, y + 42);
+  setFont(ctx, 16, 0.9, PALETTE.cyan, 'right', 'top');
+  ctx.fillText('HULL ' + Math.round((Number(ship.hull) || 0) / ((CFG && CFG.HULL_MAX) || 1) * 100) + '% · RUN TIME ' + Math.round(Number(state && state.runTime) || 0) + 's · GRAZES ' + (Number(ship.grazes) || 0), rightX, y + 66);
 
   // Discovery log on left under rows
   const log = Array.isArray(state && state.log) ? state.log : [];
   const start = Math.max(0, log.length - 8);
-  let ly = y + 74;
+  let ly = y + 98;
   setFont(ctx, 14, 0.75, PALETTE.cyan, 'left', 'top');
   ctx.fillText('DISCOVERY LOG', leftX, ly);
   ly += 20;

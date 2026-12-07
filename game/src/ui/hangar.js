@@ -131,7 +131,7 @@ export function drawHangar(ctx, state) {
 
   // soft radial glow behind node map (3 concentric circles)
   const gx = 380;
-  const gy = 410;
+  const gy = 300;
   circle(ctx, gx, gy, 260, PALETTE.purple, 0.05, false, 1);
   circle(ctx, gx, gy, 170, PALETTE.purple, 0.08, false, 1);
   circle(ctx, gx, gy, 90, PALETTE.purple, 0.12, false, 1);
@@ -163,41 +163,42 @@ export function drawHangar(ctx, state) {
   const selectedRoute = world && typeof world.route === 'string' ? world.route : 'A';
   const routeAId = routeBodyId(world, 'A');
   const routeBId = routeBodyId(world, 'B');
+  const nodePos = (i) => ({
+    x: 260 + (i / Math.max(1, n - 1)) * 400,
+    y: 300 + Math.sin(i * 1.7) * 110,
+  });
 
   // Draw thin lines from gate to each node first
   for (let i = 0; i < n; i++) {
-    const bx = 300 + (i / Math.max(1, n - 1)) * 360;
-    const by = 410 + Math.sin(i * 1.7) * 160;
-    line(ctx, gateX, gateY, bx, by, PALETTE.purple, 0.2, 1);
+    const p = nodePos(i);
+    line(ctx, gateX, gateY, p.x, p.y, PALETTE.purple, 0.2, 1);
   }
 
   // Thicker route links
   for (let i = 0; i < n; i++) {
     const b = bodies[i];
     if (!b) continue;
-    const bx = 300 + (i / Math.max(1, n - 1)) * 360;
-    const by = 410 + Math.sin(i * 1.7) * 160;
+    const p = nodePos(i);
     if (routeAId != null && b.id === routeAId) {
-      line(ctx, gateX, gateY, bx, by, PALETTE.cyan, 0.85, 2.5);
+      line(ctx, gateX, gateY, p.x, p.y, PALETTE.cyan, 0.85, 2.5);
     }
     if (routeBId != null && b.id === routeBId) {
-      line(ctx, gateX, gateY, bx, by, PALETTE.purple, 0.85, 2.5);
+      line(ctx, gateX, gateY, p.x, p.y, PALETTE.purple, 0.85, 2.5);
     }
   }
 
   // Nodes
   for (let i = 0; i < n; i++) {
     const b = bodies[i] || {};
-    const bx = 300 + (i / Math.max(1, n - 1)) * 360;
-    const by = 410 + Math.sin(i * 1.7) * 160;
+    const p = nodePos(i);
     const kind = b.kind || 'planet';
     const r = bodyRadius(kind);
     const col = bodyColor(kind);
-    circle(ctx, bx, by, r, col, 0.95, false, 1);
-    circle(ctx, bx, by, r + 4, col, 0.25, true, 1);
+    circle(ctx, p.x, p.y, r, col, 0.95, false, 1);
+    circle(ctx, p.x, p.y, r + 4, col, 0.25, true, 1);
     const name = String(b.name || b.id || 'UNK');
     setFont(ctx, 14, 0.9, PALETTE.cyan, 'center', 'top');
-    ctx.fillText(name, bx, by + r + 6);
+    ctx.fillText(name, p.x, p.y + r + 6);
   }
 
   // LEG panel
