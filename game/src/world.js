@@ -450,7 +450,8 @@ export function buildSector(seed = 7) {
         cooldown: 0,
         ang,
         dist: distFromCenter,
-        spin
+        spin,
+        revealed: body.revealed === true
       });
       hotspotIndex++;
     }
@@ -525,7 +526,13 @@ export function buildSector(seed = 7) {
         best = b;
       }
     }
-    if (best) best.revealed = true;
+    if (best) {
+      best.revealed = true;
+      for (let i = 0; i < world.hotspots.length; i++) {
+        const h = world.hotspots[i];
+        if (h.bodyId === best.id) h.revealed = true;
+      }
+    }
   }
 
   // Routes.
