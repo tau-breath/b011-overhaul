@@ -6,7 +6,7 @@
 import { CFG, PALETTE } from './config.js';
 import { SCREENS, createState, createShip, loadMeta, saveMeta } from './state.js';
 import { createInput } from './input.js';
-import { loadAssets } from './assets.js';
+import { loadAssets, playBgm } from './assets.js';
 import { buildSector, stepWorld, selectRoute } from './world.js';
 import { stepFlight } from './flight.js';
 import { fireScan, stepScan } from './scan.js';
@@ -15,11 +15,23 @@ import { settle, bankHangar, buyModule } from './economy.js';
 import { drawSpace } from './render/space.js';
 import { drawShip } from './render/ship.js';
 import { drawHUD } from './ui/hud.js';
-import { drawScreen } from './ui/screens.js';
+import { drawScreen, getHoveredArea } from './ui/screens.js';
 import { playEvent, setRcs, setCutWindow, setThrust, unlockAudio } from './audio.js';
 
 const DEFAULT_SEED = 7;
 let lowFuelWarned = false;
+let introMusicUnlockBound = false;
+
+function startIntroMusicOnce() {
+  // Try on page load for title intro; browser may block until gesture.
+  try { playBgm('bgm_hangar', 0.3); } catch (e) {}
+}
+
+function ensureIntroMusicOnUnlock() {
+  // First gesture: unlockAudio() already called by caller; start bgm_hangar once through single slot.
+  // playBgm() is idempotent (no restart if already playing) and owns the single bed slot.
+  try { playBgm('bgm_hangar', 0.3); } catch (e) {}
+}
 
 const params = new URLSearchParams(window.location.search);
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
@@ -229,7 +241,7 @@ function seedLog() {
 }
 
 /** Read one-shot edges and move the screen machine; held keys are read by stepFlight. */
-function handleEdges(input) {
+function handleEdges(input, ui) {
   if (input.pause) {
     if (state.screen === SCREENS.play) state.screen = SCREENS.paused;
     else if (state.screen === SCREENS.paused) state.screen = SCREENS.play;
@@ -253,6 +265,34 @@ function handleEdges(input) {
         saveMeta(state.meta);
         playEvent(bought ? 'buy' : 'deny');
       }
+    }
+  }
+
+  // Pointer click on menu hit areas triggers the same actions as keyboard.
+  const click = !!input.click;
+  const hovered = ui ? ui.hovered : null;
+  if (click) {
+    if (hovered && hovered.id === 'title_start' && state.screen === SCREENS.title) {
+      input.confirm = true; // reuse confirm path below
+    } else if (hovered && hovered.id === 'debrief_next' && (state.screen === SCREENS.debrief || state.screen === SCREENS.tow)) {
+      input.confirm = true;
+    } else if (hovered && hovered.id === 'hangar_launch' && state.screen === SCREENS.hangar) {
+      input.confirm = true;
+    } else if (hovered && hovered.id && hovered.id.startsWith('hangar_module_') && state.screen === SCREENS.hangar) {
+      const module = CFG.MODULES[hovered.moduleIndex];
+      if (module) {
+        const bought = buyModule(state, module.id);
+        saveMeta(state.meta);
+        playEvent(bought ? 'buy' : 'deny');
+      }
+      return;
+    } else if (hovered && hovered.leg && state.screen === SCREENS.hangar) {
+      selectRoute(state.world, hovered.leg);
+      playEvent('confirm');
+      return;
+    } else if (state.screen !== SCREENS.play) {
+      // preserve legacy behavior: click anywhere on non-play screens confirms (guide/paused/tow/etc.)
+      input.confirm = true;
     }
   }
 
@@ -359,8 +399,17 @@ function runShot(name) {
 function runGame() {
   const input = createInput(canvas);
 
-  window.addEventListener('keydown', () => unlockAudio(), { once: true });
-  window.addEventListener('pointerdown', () => unlockAudio(), { once: true });
+  const unlockAndStartIntro = () => {
+    try { unlockAudio(); } catch (e) {}
+    ensureIntroMusicOnUnlock();
+  };
+  window.addEventListener('keydown', unlockAndStartIntro, { once: true });
+  window.addEventListener('pointerdown', unlockAndStartIntro, { once: true });
+  window.addEventListener('click', unlockAndStartIntro, { once: true });
+  window.addEventListener('mousemove', unlockAndStartIntro, { once: true });
+
+  // Try on page load for title intro; browser may block until gesture.
+  try { startIntroMusicOnce(); } catch (e) {}
 
   let accumulator = 0;
   let last = performance.now();
@@ -370,6 +419,10 @@ function runGame() {
     requestAnimationFrame(frame);
     const delta = Math.min((now - last) / 1000, CFG.STEP * CFG.MAX_STEPS);
     last = now;
+
+    // Keep pointer position on state for screen hit testing (design space).
+    state.mouseX = input.state.mouseX;
+    state.mouseY = input.state.mouseY;
 
     const snapshot = {
       thrust: input.state.thrust,
@@ -384,10 +437,15 @@ function runGame() {
       routeB: input.state.routeB,
       routeC: input.state.routeC,
       routeD: input.state.routeD,
+      click: input.state.click,
+      mouseX: input.state.mouseX,
+      mouseY: input.state.mouseY,
       reset: () => input.reset(),
     };
 
-    handleEdges(snapshot);
+    const hovered = getHoveredArea(state);
+    input.setCursor(!!hovered && (state.screen === SCREENS.title || state.screen === SCREENS.hangar || state.screen === SCREENS.debrief || state.screen === SCREENS.tow));
+    handleEdges(snapshot, { hovered });
 
     if (state.screen === SCREENS.play || state.screen === SCREENS.guide) {
       accumulator = Math.min(accumulator + delta, CFG.STEP * CFG.MAX_STEPS);
@@ -418,4 +476,8 @@ const assetsReady = loadAssets((assets) => {
 });
 
 if (shot) assetsReady.then(() => runShot(shot));
-else runGame();
+else {
+  // Try intro music on load (may be blocked); unlock handlers retry on first gesture.
+  assetsReady.then(() => { try { startIntroMusicOnce(); } catch (e) {} });
+  runGame();
+}

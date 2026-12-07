@@ -28,8 +28,9 @@ let bedPlays = 0;
 let noiseSeed = 0x9e3779b9;
 
 // The thruster: a held low rumble that ignites with a short attack and falls away on release.
+const SFX_BOOST = 3.0;
 const ENGINE_IDLE = 0.0001;
-const ENGINE_ON = 0.05;
+const ENGINE_ON = 0.05 * SFX_BOOST;
 const ENGINE_ATTACK = 0.07;
 const ENGINE_RELEASE = 0.17;
 const SUB_LEVEL = 0.55;
@@ -74,10 +75,10 @@ function ensureCtx() {
     // A soft limiter on the only bus: the engine bed plus six one-shots never clips.
     limiter = audio.createDynamicsCompressor();
     try {
-      limiter.threshold.value = -14;
+      limiter.threshold.value = -16;
       limiter.knee.value = 24;
-      limiter.ratio.value = 4;
-      limiter.attack.value = 0.004;
+      limiter.ratio.value = 6;
+      limiter.attack.value = 0.003;
       limiter.release.value = 0.22;
     } catch (e) {}
     master.connect(limiter);
@@ -158,8 +159,8 @@ function buildEngine(ctx) {
   try {
     filter.Q.value = 0.7;
   } catch (e) {}
-  subGain.gain.value = SUB_LEVEL;
-  rumbleGain.gain.value = RUMBLE_LEVEL;
+  subGain.gain.value = Math.min(1, SUB_LEVEL * SFX_BOOST);
+  rumbleGain.gain.value = Math.min(1, RUMBLE_LEVEL * SFX_BOOST);
   gain.gain.value = ENGINE_IDLE;
 
   // A looping noise buffer is the air of the rocket: deterministic, cheap, needs no file.
@@ -204,7 +205,7 @@ export function setThrust(on, level = 1) {
     engine.gain.gain.cancelScheduledValues(t);
     engine.gain.gain.setTargetAtTime(on ? ENGINE_ON * power : ENGINE_IDLE, t, on ? ENGINE_ATTACK : ENGINE_RELEASE);
     engine.filter.frequency.setTargetAtTime(on ? 300 + 120 * power : 220, t, 0.12);
-    engine.rumbleGain.gain.setTargetAtTime(on ? RUMBLE_LEVEL * power : RUMBLE_LEVEL * 0.15, t, 0.12);
+    engine.rumbleGain.gain.setTargetAtTime(on ? Math.min(1, RUMBLE_LEVEL * SFX_BOOST) * power : Math.min(1, RUMBLE_LEVEL * SFX_BOOST) * 0.15, t, 0.12);
   } catch (e) {}
   if (on && !wasOn) {
     playSynth('thrust_ignite');
@@ -263,10 +264,11 @@ function playSynth(name) {
   function makeOsc(type, freq, start, dur, gainPeak, dest) {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
+    const peak = gainPeak * SFX_BOOST;
     o.type = type;
     o.frequency.setValueAtTime(freq, start);
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(gainPeak, start + 0.01);
+    g.gain.exponentialRampToValueAtTime(peak, start + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     o.connect(g);
     g.connect(dest || master);
@@ -288,12 +290,13 @@ function playSynth(name) {
     const start = t + delay;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
+    const peak = gainPeak * SFX_BOOST;
     o.type = type;
     o.frequency.setValueAtTime(from, start);
     if (curve === 'exp') o.frequency.exponentialRampToValueAtTime(Math.max(20, to), start + dur);
     else o.frequency.linearRampToValueAtTime(Math.max(20, to), start + dur);
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(gainPeak, start + Math.min(0.03, dur * 0.3));
+    g.gain.linearRampToValueAtTime(peak, start + Math.min(0.03, dur * 0.3));
     g.gain.linearRampToValueAtTime(0.0001, start + dur);
     o.connect(g);
     g.connect(master);
@@ -317,11 +320,12 @@ function playSynth(name) {
     const src = ctx.createBufferSource();
     const filt = ctx.createBiquadFilter();
     const g = ctx.createGain();
+    const peak = (gainPeak || 0.2) * SFX_BOOST;
     src.buffer = buffer;
     filt.type = 'lowpass';
     filt.frequency.value = lpFreq || 1000;
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(gainPeak || 0.2, start + 0.02);
+    g.gain.exponentialRampToValueAtTime(peak, start + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
     src.connect(filt);
     filt.connect(g);
@@ -353,7 +357,7 @@ function playSynth(name) {
     o1.frequency.setValueAtTime(880, t);
     o1.frequency.linearRampToValueAtTime(300, t + 0.55);
     g1.gain.setValueAtTime(0.001, t);
-    g1.gain.linearRampToValueAtTime(0.12, t + 0.05);
+    g1.gain.linearRampToValueAtTime(0.12 * SFX_BOOST, t + 0.05);
     g1.gain.linearRampToValueAtTime(0.0001, t + 0.55);
     o1.connect(g1);
     g1.connect(master);
@@ -372,7 +376,7 @@ function playSynth(name) {
     o2.frequency.setValueAtTime(1760, t);
     o2.frequency.linearRampToValueAtTime(1180, t + 0.3);
     g2.gain.setValueAtTime(0.0005, t);
-    g2.gain.linearRampToValueAtTime(0.04, t + 0.03);
+    g2.gain.linearRampToValueAtTime(0.04 * SFX_BOOST, t + 0.03);
     g2.gain.linearRampToValueAtTime(0.0001, t + 0.3);
     o2.connect(g2);
     g2.connect(master);

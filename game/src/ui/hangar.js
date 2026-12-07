@@ -146,6 +146,24 @@ function findBody(world, id) {
   return null;
 }
 
+function surveyInfo(world) {
+  const bodies = world && Array.isArray(world.bodies) ? world.bodies : [];
+  const nonStar = bodies.filter((b) => b && b.kind !== 'star');
+  const surveyed = nonStar.filter((b) => b.revealed === true || b.surveyed === true);
+  const unsurveyed = nonStar.filter((b) => !(b.revealed === true || b.surveyed === true));
+  return { total: nonStar.length, surveyed: surveyed.length, unsurveyed };
+}
+
+function phaseInfo(world) {
+  const info = surveyInfo(world);
+  const total = info.total || 8;
+  const done = info.surveyed;
+  const tier = total <= 0 ? 1 : Math.min(3, Math.floor((done / total) * 3) + 1);
+  const names = ['INNER SURVEY', 'MID REACH', 'OUTER CHART'];
+  const phaseName = tier >= 3 && done >= total ? 'FINAL CHART' : names[tier - 1];
+  return { ...info, tier, phaseName };
+}
+
 function routeBodyId(world, legId) {
   const routes = world && world.routes ? world.routes : null;
   const r = routes && routes[legId] ? routes[legId] : null;
@@ -231,6 +249,21 @@ export function drawHangar(ctx, state) {
   value(ctx, credits + ' CR', 1232, 42, 24, PALETTE.gold, 'right', 1);
   label(ctx, 'CREDITS · BEST ' + best + ' CR', 1232, 72, PALETTE.gold, 'right', 0.6);
   line(ctx, 900, 96, 1232, 96, PALETTE.cyan, 0.14, 1);
+
+  // Mission briefing / phase / survey progress
+  const phase = phaseInfo(world);
+  label(ctx, 'MISSION', 48, 108, PALETTE.gold, 'left', 0.7);
+  value(ctx, 'CHART ALL ' + phase.total + ' BODIES & OPEN THE ORIN ROUTE', 104, 106, 14, PALETTE.cyan, 'left', 0.95);
+  label(ctx, 'PHASE ' + phase.tier + ': ' + phase.phaseName, 48, 126, PALETTE.cyan, 'left', 0.55);
+  value(ctx, 'SURVEYED ' + phase.surveyed + '/' + phase.total, 290, 124, 14, PALETTE.gold, 'left', 1);
+  const uns = phase.unsurveyed.slice(0, 2).map((b) => String(b.name || b.id || 'UNK'));
+  if (uns.length > 0) {
+    label(ctx, 'UNSURVEYED', 48, 144, PALETTE.green, 'left', 0.7);
+    value(ctx, uns.join(' · '), 132, 142, 14, PALETTE.green, 'left', 0.95);
+    value(ctx, 'NEXT LEG: SURVEY ' + uns[0], 48, 160, 14, PALETTE.cyan, 'left', 0.85);
+  } else {
+    value(ctx, 'SECTOR CHARTED - SETTLE AT GATE TO BANK CREDITS', 48, 144, 14, PALETTE.green, 'left', 0.95);
+  }
 
   // 3. Node map
   const gateX = 96;
@@ -318,31 +351,83 @@ export function drawHangar(ctx, state) {
     const rowY = shopY + 82 + i * 118;
     const rowX = shopX + 20;
     const rowW = shopW - 40;
-    const fitted = Math.max(0, Math.floor(Number(modules[mod.id]) || 0));
-    const cost = Number(mod.cost) || 0;
-    const affordable = credits >= cost;
+    const rowH = 98;
+    const id = mod.id;
+    const fittedCount = Math.max(0, Math.floor(Number(modules[id]) || 0));
+    const cost = Math.max(0, Math.floor(Number(mod.cost) || 0));
+    const maxCount = Math.max(1, Math.floor(Number(CFG.MODULE_DURABILITY) || 3));
+    const canBuy = credits >= cost && fittedCount < maxCount;
+    const blocked = !canBuy && fittedCount <= 0;
+    const rowAlpha = blocked ? 0.35 : 0.9;
+    const borderCol = canBuy ? PALETTE.gold : PALETTE.cyan;
+    rectStroke(ctx, rowX, rowY, rowW, rowH, borderCol, canBuy ? 0.7 : 0.2, 1);
+    if (blocked) fillRect(ctx, rowX, rowY, rowW, rowH, PALETTE.space, 0.25);
 
-    rectStroke(ctx, rowX, rowY, 24, 24, affordable ? PALETTE.gold : PALETTE.cyan, affordable ? 0.85 : 0.3, 1);
-    value(ctx, String(i + 1), rowX + 12, rowY + 5, 13, affordable ? PALETTE.gold : PALETTE.cyan, 'center', 1);
+    label(ctx, '[' + (i + 1) + '] MODULE', rowX + 10, rowY + 10, canBuy ? PALETTE.gold : PALETTE.cyan, 'left', 0.6);
+    setSerif(ctx, 20, rowAlpha, PALETTE.cyan, 'left', 'alphabetic');
+    ctx.fillText(String(mod.name || id || 'MODULE'), rowX + 10, rowY + 40);
+    value(ctx, cost + ' CR', rowX + rowW - 10, rowY + 24, 14, PALETTE.gold, 'right', rowAlpha);
+    ctx.save();
+    ctx.globalAlpha = rowAlpha;
+    ctx.fillStyle = PALETTE.cyan;
+    ctx.font = '14px ' + FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.letterSpacing = '0px';
+    const noteLines = wrapText(ctx, String(mod.note || ''), rowW - 20);
+    const note = noteLines.slice(0, 2);
+    for (let n = 0; n < note.length; n++) ctx.fillText(note[n], rowX + 10, rowY + 52 + n * 16);
+    ctx.restore();
 
-    setSerif(ctx, 18, affordable ? 1 : 0.55, PALETTE.cyan, 'left', 'alphabetic');
-    ctx.fillText(String(mod.name || mod.id || 'MODULE'), rowX + 38, rowY + 19);
-    value(ctx, cost + ' CR', rowX + rowW, rowY + 4, 14, PALETTE.gold, 'right', affordable ? 1 : 0.45);
-
-    label(ctx, fitted > 0 ? 'FITTED ×' + fitted : 'NOT FITTED', rowX + 38, rowY + 28, filledColor(fitted), 'left', fitted > 0 ? 0.8 : 0.4);
-
-    setFont(ctx, 12, 0.55, PALETTE.cyan, 'left', 'top');
-    const noteLines = wrapText(ctx, String(mod.note || ''), rowW - 60);
-    ctx.fillText(noteLines[0] || '', rowX + 38, rowY + 48);
-
-    const pips = Math.max(1, Math.floor(Number(CFG.MODULE_DURABILITY) || 3));
-    for (let p = 0; p < pips; p++) {
-      const px = rowX + 38 + p * 15;
-      const filled = p < fitted;
-      fillRect(ctx, px, rowY + 68, 9, 9, filled ? PALETTE.green : PALETTE.space, filled ? 0.9 : 1);
-      rectStroke(ctx, px, rowY + 68, 9, 9, filled ? PALETTE.green : PALETTE.cyan, filled ? 0.9 : 0.25, 1);
+    if (fittedCount > 0) {
+      const badge = 'ACTIVE x' + fittedCount;
+      ctx.save();
+      ctx.font = '14px ' + FONT;
+      const bw = ctx.measureText(badge).width + 14;
+      const bx = rowX + rowW - bw - 10;
+      const by = rowY + rowH - 26;
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = PALETTE.green;
+      ctx.fillRect(bx, by, bw, 20);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = PALETTE.green;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, 19);
+      ctx.fillStyle = PALETTE.green;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(badge, bx + 7, by + 3);
+      ctx.restore();
+    } else if (canBuy) {
+      const badge = '[' + (i + 1) + '] READY';
+      ctx.save();
+      ctx.font = '14px ' + FONT;
+      const bw = ctx.measureText(badge).width + 14;
+      const bx = rowX + rowW - bw - 10;
+      const by = rowY + rowH - 26;
+      ctx.globalAlpha = 0.2;
+      ctx.fillStyle = PALETTE.gold;
+      ctx.fillRect(bx, by, bw, 20);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, 19);
+      ctx.fillStyle = PALETTE.gold;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(badge, bx + 7, by + 3);
+      ctx.restore();
+    } else {
+      const need = 'NEED +' + Math.max(0, cost - credits) + ' CR';
+      ctx.save();
+      ctx.globalAlpha = 0.7;
+      ctx.fillStyle = PALETTE.red;
+      ctx.font = '14px ' + FONT;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText(need, rowX + rowW - 10, rowY + rowH - 22);
+      ctx.restore();
     }
-    line(ctx, rowX, rowY + 92, rowX + rowW, rowY + 92, PALETTE.cyan, 0.1, 1);
   }
 
   // 5. Footer

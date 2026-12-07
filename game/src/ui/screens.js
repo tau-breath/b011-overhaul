@@ -7,6 +7,44 @@ import { setScene } from '../audio.js';
 const FONT = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 const SERIF = 'Georgia, "DejaVu Serif", "Liberation Serif", "Times New Roman", serif';
 
+// ---- UI hit areas (design-space 1280x800). Defined next to drawing code so they cannot drift. ----
+export const TITLE_HIT = { id: 'title_start', x: 84, y: 350, w: 360, h: 90 }; // start/launch prompt block
+// Hangar layout mirrors game/src/ui/hangar.js (do not touch hangar.js): shopX=760 shopY=112 rowH=98 step=118
+export function getHangarHitAreas(state) {
+  const areas = [];
+  const shopX = 760;
+  const shopY = 112;
+  const shopW = 472;
+  const moduleList = Array.isArray(CFG.MODULES) ? CFG.MODULES : [];
+  for (let i = 0; i < moduleList.length; i++) {
+    const rowY = shopY + 82 + i * 118;
+    areas.push({ id: 'hangar_module_' + (i + 1), moduleIndex: i, x: shopX + 20, y: rowY, w: shopW - 40, h: 98 });
+  }
+  // LEG A / LEG B boxes (drawn at y=588, w=320,h=82)
+  areas.push({ id: 'hangar_leg_A', leg: 'A', x: 48, y: 588, w: 320, h: 82 });
+  areas.push({ id: 'hangar_leg_B', leg: 'B', x: 388, y: 588, w: 320, h: 82 });
+  // LAUNCH THE NEXT RUN button at the bottom (centered text around y=748)
+  areas.push({ id: 'hangar_launch', x: 470, y: 724, w: 340, h: 54 });
+  return areas;
+}
+export const DEBRIEF_HIT = { id: 'debrief_next', x: 390, y: 620, w: 500, h: 70 }; // NEXT RUN area
+
+export function hitTestRect(x, y, r) {
+  return !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}
+export function getHoveredArea(state) {
+  const screen = state && state.screen;
+  const mx = Number(state && state.mouseX) || 0;
+  const my = Number(state && state.mouseY) || 0;
+  if (screen === 'title') return hitTestRect(mx, my, TITLE_HIT) ? TITLE_HIT : null;
+  if (screen === 'debrief' || screen === 'tow') return hitTestRect(mx, my, DEBRIEF_HIT) ? DEBRIEF_HIT : null;
+  if (screen === 'hangar') {
+    const areas = getHangarHitAreas(state);
+    for (let i = 0; i < areas.length; i++) if (hitTestRect(mx, my, areas[i])) return areas[i];
+  }
+  return null;
+}
+
 function setFont(ctx, px, alpha, color, align, baseline) {
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
@@ -101,22 +139,20 @@ function drawCover(ctx, img, x, y, w, h, alpha) {
 }
 
 function drawTitleBackground(ctx, state, W, H) {
+  const t = Number(state && state.time) || 0;
   const still = getImage('title_bg');
   let drew = false;
+  // far layer: title_bg breathing/drifting slowly (time only, no mouse parallax)
   if (still) {
-    drew = drawCover(ctx, still, 0, 0, W, H, 0.85);
+    const driftX = Math.sin(t * 0.08) * 10;
+    const driftY = Math.cos(t * 0.06) * 6;
+    const breathe = 1 + Math.sin(t * 0.18) * 0.012;
+    const bw = W * breathe;
+    const bh = H * breathe;
+    drew = drawCover(ctx, still, - (bw - W) / 2 + driftX, - (bh - H) / 2 + driftY, bw, bh, 0.85);
   }
   if (!drew) {
     fillRect(ctx, 0, 0, W, H, PALETTE.space, 1);
-    const rand = seeded(state && state.seed);
-    for (let i = 0; i < 140; i++) {
-      const x = rand() * W;
-      const y = rand() * H;
-      const r = 1 + rand();
-      const a = 0.2 + rand() * 0.5;
-      fillRect(ctx, x, y, r, r, PALETTE.cyan, a);
-    }
-    // purple nebula: 5 overlapping alpha circles
     const neb = [
       { x: 260, y: 220, r: 220 },
       { x: 460, y: 300, r: 180 },
@@ -142,7 +178,6 @@ function drawTitleBackground(ctx, state, W, H) {
     ctx.arc(W + 120, H * 0.62, 340, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // 2 thin broken rings
     for (let ring = 0; ring < 2; ring++) {
       const rr = 390 + ring * 34;
       ctx.save();
@@ -161,6 +196,28 @@ function drawTitleBackground(ctx, state, W, H) {
     }
   }
 
+  // far layer: two depths of star particles scrolling with time (slow far, faster mid)
+  const rand = seeded((state && state.seed) || 7);
+  for (let i = 0; i < 90; i++) {
+    const bx = rand() * W;
+    const by = rand() * H;
+    const br = 0.6 + rand() * 1.1;
+    const tw = 0.15 + rand() * 0.35;
+    const sx = (bx - (t * 6 + i * 3)) % W;
+    const x = sx < 0 ? sx + W : sx;
+    fillRect(ctx, x, by, br, br, PALETTE.cyan, tw);
+  }
+  for (let i = 0; i < 60; i++) {
+    const bx = rand() * W;
+    const by = rand() * H;
+    const br = 0.8 + rand() * 1.4;
+    const tw = 0.25 + rand() * 0.45;
+    const sx = (bx - (t * 18 + i * 7)) % W;
+    const sy = (by + (t * 2 + i)) % H;
+    const x = sx < 0 ? sx + W : sx;
+    fillRect(ctx, x, sy, br, br, PALETTE.cyan, tw);
+  }
+
   const vid = getVideo('intro_warp');
   // The bed carries the music: the warp clip is a picture only and stays muted.
   if (vid) vid.muted = true;
@@ -170,34 +227,110 @@ function drawTitleBackground(ctx, state, W, H) {
     } catch (e) {
       // ignore draw errors
     }
-  } else {
-    // warp streaks radiating from centre
-    const t = Number(state && state.time) || 0;
-    const cx = W / 2;
-    const cy = H / 2;
-    for (let i = 0; i < 60; i++) {
-      const a = (i / 60) * Math.PI * 2;
-      const base = 40 + ((i * 37) % 120);
-      const pulse = (t * 90 + i * 23) % 420;
-      const r1 = base + pulse;
-      const r2 = r1 + 20 + (i % 5) * 8;
-      const x1 = cx + Math.cos(a) * r1;
-      const y1 = cy + Math.sin(a) * r1;
-      const x2 = cx + Math.cos(a) * r2;
-      const y2 = cy + Math.sin(a) * r2;
-      line(ctx, x1, y1, x2, y2, PALETTE.cyan, 0.25, 1);
-    }
   }
 
+  // mid layer: central warp gate / arc slowly rotating and pulsing
+  const cx = W * 0.62;
+  const cy = H * 0.48;
+  const pulse = 1 + Math.sin(t * 1.2) * 0.06;
+  const baseR = 118 * pulse;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(t * 0.18);
+  for (let ring = 0; ring < 3; ring++) {
+    const rr = baseR + ring * 18;
+    ctx.save();
+    ctx.globalAlpha = 0.22 - ring * 0.05;
+    ctx.strokeStyle = ring === 0 ? PALETTE.gold : PALETTE.cyan;
+    ctx.lineWidth = ring === 0 ? 2 : 1;
+    for (let seg = 0; seg < 12; seg++) {
+      const a0 = (seg / 12) * Math.PI * 2;
+      const a1 = a0 + Math.PI / 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, rr, a0, a1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // warp streaks radiating from centre (time-driven)
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
+    const base = 20 + ((i * 29) % 70);
+    const p = (t * 90 + i * 23) % 260;
+    const r1 = base + p;
+    const r2 = r1 + 16 + (i % 5) * 6;
+    line(ctx, Math.cos(a) * r1, Math.sin(a) * r1, Math.cos(a) * r2, Math.sin(a) * r2, PALETTE.cyan, 0.18, 1);
+  }
+  ctx.restore();
+  // inner gate glow
+  ctx.save();
+  ctx.globalAlpha = 0.06 + Math.sin(t * 1.2) * 0.02;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.beginPath();
+  ctx.arc(cx, cy, baseR * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   // darken for legibility
-  fillRect(ctx, 0, 0, W, H, PALETTE.space, 0.45);
+  fillRect(ctx, 0, 0, W, H, PALETTE.space, 0.42);
+
+  // near layer: faint foreground dust streaks along bottom and edges
+  for (let i = 0; i < 18; i++) {
+    const px = ((i * 97) - t * 40) % (W + 120);
+    const x = px < -60 ? px + W + 120 : px;
+    const y = H - 90 + (i % 5) * 16 + Math.sin(t * 0.6 + i) * 6;
+    const len = 30 + (i % 4) * 18;
+    line(ctx, x, y, x + len, y - 2, PALETTE.cyan, 0.07 + (i % 3) * 0.02, 1);
+  }
+  for (let i = 0; i < 8; i++) {
+    const x = 20 + (i % 2) * (W - 60);
+    const py = ((i * 120) + t * 22) % (H + 80);
+    const y = py < -40 ? py + H + 80 : py;
+    line(ctx, x, y, x + (i % 2 === 0 ? 18 : -18), y + 40, PALETTE.purple, 0.06, 1);
+  }
+
+  // near layer: drifting explorer silhouette / thruster ring bobbing on a sine
+  const sx = W * 0.74 + Math.sin(t * 0.35) * 22;
+  const sy = H * 0.62 + Math.sin(t * 0.9) * 10;
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(-0.35 + Math.sin(t * 0.4) * 0.03);
+  ctx.globalAlpha = 0.75;
+  // thruster ring
+  ctx.strokeStyle = PALETTE.gold;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(-22, 0, 5, 8, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 0.18 + Math.sin(t * 3) * 0.08;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.beginPath();
+  ctx.ellipse(-28, 0, 8 + Math.sin(t * 6) * 2, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // silhouette hull
+  ctx.globalAlpha = 0.82;
+  ctx.fillStyle = PALETTE.space;
+  ctx.strokeStyle = PALETTE.cyan;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(26, 0);
+  ctx.lineTo(-14, -12);
+  ctx.lineTo(-8, 0);
+  ctx.lineTo(-14, 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = PALETTE.cyan;
+  ctx.fillRect(6, -2, 6, 4);
+  ctx.restore();
 }
 
 function titleLabel(ctx, str, x, y, color, alpha) {
   ctx.save();
   ctx.globalAlpha = alpha == null ? 0.55 : alpha;
   ctx.fillStyle = color || PALETTE.cyan;
-  ctx.font = '10px ' + FONT;
+  ctx.font = CFG.HUD_MIN_PX + 'px ' + FONT;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.letterSpacing = '1.8px';
@@ -209,6 +342,8 @@ function titleLabel(ctx, str, x, y, color, alpha) {
 function drawTitle(ctx, state, W, H) {
   drawTitleBackground(ctx, state, W, H);
   const meta = (state && state.meta) || { runs: 0, best: 0, credits: 0, modules: {} };
+  const hovered = getHoveredArea(state);
+  const startHover = hovered && hovered.id === 'title_start';
 
   // The name is set as a plaque on the hull: serif caps, no glow, a rule that measures it.
   setSerif(ctx, 74, 1, PALETTE.cyan, 'left', 'alphabetic');
@@ -218,9 +353,16 @@ function drawTitle(ctx, state, W, H) {
   line(ctx, 96, 288, 96 + 344, 288, PALETTE.gold, 0.8, 2);
   titleLabel(ctx, 'DEEP SPACE EXPEDITION · KEPLER GATE', 98, 302, PALETTE.gold, 0.9);
 
-  setFont(ctx, 20, blinkAlpha(state && state.time, 4), PALETTE.cyan, 'left', 'alphabetic');
+  // start/launch prompt block (hit area TITLE_HIT) - hover = amber highlight
+  if (startHover) {
+    fillRect(ctx, TITLE_HIT.x, TITLE_HIT.y, TITLE_HIT.w, TITLE_HIT.h, PALETTE.gold, 0.08);
+    rectStroke(ctx, TITLE_HIT.x, TITLE_HIT.y, TITLE_HIT.w, TITLE_HIT.h, PALETTE.gold, 0.9, 1.5);
+  }
+  setFont(ctx, 20, startHover ? 1 : blinkAlpha(state && state.time, 4), startHover ? PALETTE.gold : PALETTE.cyan, 'left', 'alphabetic');
   ctx.fillText('PRESS ENTER', 96, 392);
-  titleLabel(ctx, 'OR CLICK TO LAUNCH', 98, 404, PALETTE.cyan, 0.6);
+  titleLabel(ctx, 'OR CLICK TO LAUNCH', 98, 404, startHover ? PALETTE.gold : PALETTE.cyan, startHover ? 1 : 0.6);
+  setFont(ctx, 14, 0.8, PALETTE.cyan, 'left', 'alphabetic');
+  ctx.fillText('LOOP: 1. SCAN [SPACE]  ->  2. FLYBY MINE IN RING  ->  3. SETTLE AT GATE [ENTER]', 96, 430);
 
   const runs = Math.floor(Number(meta.runs) || 0);
   const best = Math.floor(Number(meta.best) || 0);
@@ -291,6 +433,9 @@ function drawGuide(ctx, state, W, H) {
     y += 18;
   }
 
+  setFont(ctx, 14, 0.8, PALETTE.cyan, 'center', 'alphabetic');
+  ctx.fillText('LOOP: 1. SCAN [SPACE]  ->  2. FLYBY MINE IN RING  ->  3. SETTLE AT GATE [ENTER]', W / 2, py + panelH - 74);
+
   setFont(ctx, 18, blinkAlpha(state && state.time, 4), PALETTE.cyan, 'center', 'alphabetic');
   ctx.fillText('PRESS ENTER · LAUNCH', W / 2, py + panelH - 50);
 
@@ -322,7 +467,13 @@ function drawTow(ctx, state, W, H) {
   ctx.fillText('HULL OR FUEL LOST — 50% OF CARGO JETTISONED', W / 2, 360);
   setFont(ctx, 16, 0.75, PALETTE.cyan, 'center', 'alphabetic');
   ctx.fillText('TUG LOCKED · RETURNING TO THE GATE', W / 2, 400);
-  setFont(ctx, 20, blinkAlpha(state && state.time, 4), PALETTE.cyan, 'center', 'alphabetic');
+  const hovered = getHoveredArea(state);
+  const nextHover = hovered && hovered.id === 'debrief_next';
+  if (nextHover) {
+    fillRect(ctx, DEBRIEF_HIT.x, 440, DEBRIEF_HIT.w, 50, PALETTE.gold, 0.08);
+    rectStroke(ctx, DEBRIEF_HIT.x, 440, DEBRIEF_HIT.w, 50, PALETTE.gold, 0.9, 1.5);
+  }
+  setFont(ctx, 20, nextHover ? 1 : blinkAlpha(state && state.time, 4), nextHover ? PALETTE.gold : PALETTE.cyan, 'center', 'alphabetic');
   ctx.fillText('PRESS ENTER · NEW RUN', W / 2, 470);
 }
 
@@ -411,8 +562,38 @@ function drawDebrief(ctx, state, W, H) {
     }
   }
 
-  setFont(ctx, 20, blinkAlpha(state && state.time, 4), PALETTE.cyan, 'center', 'alphabetic');
+  const hovered = getHoveredArea(state);
+  const nextHover = hovered && hovered.id === 'debrief_next';
+  if (nextHover) {
+    fillRect(ctx, DEBRIEF_HIT.x, DEBRIEF_HIT.y, DEBRIEF_HIT.w, DEBRIEF_HIT.h, PALETTE.gold, 0.08);
+    rectStroke(ctx, DEBRIEF_HIT.x, DEBRIEF_HIT.y, DEBRIEF_HIT.w, DEBRIEF_HIT.h, PALETTE.gold, 0.9, 1.5);
+  }
+  setFont(ctx, 20, nextHover ? 1 : blinkAlpha(state && state.time, 4), nextHover ? PALETTE.gold : PALETTE.cyan, 'center', 'alphabetic');
   ctx.fillText('PRESS ENTER · NEXT RUN', W / 2, py + panelH - 28);
+}
+
+function drawHangarHover(ctx, state) {
+  const hovered = getHoveredArea(state);
+  if (!hovered || !String(hovered.id).startsWith('hangar_')) return;
+  const r = hovered;
+  // brighter border/text cue as overlay (hangar.js owns base draw; overlay keeps hit areas in sync here)
+  fillRect(ctx, r.x, r.y, r.w, r.h, PALETTE.gold, 0.07);
+  rectStroke(ctx, r.x, r.y, r.w, r.h, PALETTE.gold, 0.95, 2);
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = PALETTE.gold;
+  ctx.font = CFG.HUD_MIN_PX + 'px ' + FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  if (hovered.id.startsWith('hangar_module_')) {
+    ctx.fillText('[ CLICK TO BUY ]', r.x + 10, r.y + r.h - 20);
+  } else if (hovered.id === 'hangar_launch') {
+    ctx.textAlign = 'center';
+    ctx.fillText('[ CLICK TO LAUNCH ]', r.x + r.w / 2, r.y + 6);
+  } else if (hovered.leg) {
+    ctx.fillText('[ CLICK TO SELECT LEG ' + hovered.leg + ' ]', r.x + 10, r.y + r.h - 20);
+  }
+  ctx.restore();
 }
 
 export function drawScreen(ctx, state) {
@@ -453,5 +634,6 @@ export function drawScreen(ctx, state) {
   }
   if (screen === 'hangar') {
     drawHangar(ctx, state);
+    drawHangarHover(ctx, state);
   }
 }

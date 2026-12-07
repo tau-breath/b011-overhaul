@@ -14,6 +14,164 @@ export const HINT_TEXT = HINT_LINES.join('   ·   ');
 
 let lowFuelWarned = false;
 
+function pickMineTarget(world, ship) {
+  let best = null;
+  let bestD = Infinity;
+  const spots = Array.isArray(world?.hotspots) ? world.hotspots : [];
+  for (const h of spots) {
+    if (!h || h.revealed !== true) continue;
+    if ((Number(h.cooldown) || 0) > 0) continue;
+    if (h.passPaid === true) continue;
+    const d = Math.hypot((Number(h.x) || 0) - (Number(ship.x) || 0), (Number(h.y) || 0) - (Number(ship.y) || 0));
+    if (d < bestD) {
+      bestD = d;
+      best = h;
+    }
+  }
+  if (!best) {
+    for (const h of spots) {
+      if (!h || h.revealed !== true) continue;
+      const d = Math.hypot((Number(h.x) || 0) - (Number(ship.x) || 0), (Number(h.y) || 0) - (Number(ship.y) || 0));
+      if (d < bestD) {
+        bestD = d;
+        best = h;
+      }
+    }
+  }
+  return best ? { x: Number(best.x) || 0, y: Number(best.y) || 0, dist: bestD, kind: 'ring' } : null;
+}
+
+function objectiveState(state) {
+  const ship = state.ship || {};
+  const world = state.world || {};
+  const cargoUnits = Number(ship.cargo?.units) || 0;
+  const fuel = Number(ship.fuel) || 0;
+  const fuelLow = fuel < (Number(CFG.FUEL_MAX) || 100) / 3;
+  const dockReady = !!world.dockReady;
+  const knownRing = Array.isArray(world.hotspots) && world.hotspots.some((h) => h && h.revealed === true);
+  if (dockReady) {
+    return {
+      text: 'GATE IN RANGE - PRESS [ENTER] TO SETTLE & BANK CREDITS',
+      color: PALETTE.gold,
+      size: 16,
+      target: { x: Number(world.gate?.x) || 0, y: Number(world.gate?.y) || 0, kind: 'gate' },
+    };
+  }
+  if (cargoUnits > 0 || fuelLow) {
+    return {
+      text: 'OBJECTIVE: RETURN TO KEPLER GATE (AMBER HEX) TO SETTLE',
+      color: PALETTE.cyan,
+      size: 14,
+      target: { x: Number(world.gate?.x) || 0, y: Number(world.gate?.y) || 0, kind: 'gate' },
+    };
+  }
+  if (knownRing) {
+    const ring = pickMineTarget(world, ship);
+    return {
+      text: 'OBJECTIVE: FLY THROUGH THE GREEN RING AT V-WINDOW SPEED TO MINE',
+      color: PALETTE.cyan,
+      size: 14,
+      target: ring,
+    };
+  }
+  return {
+    text: 'OBJECTIVE: PRESS [SPACE] TO SCAN NEARBY BODIES',
+    color: PALETTE.cyan,
+    size: 14,
+    target: null,
+  };
+}
+
+function drawObjectiveBanner(ctx, state) {
+  const obj = objectiveState(state);
+  const W = (CFG.DESIGN && CFG.DESIGN.width) || 1280;
+  const y = 10;
+  ctx.save();
+  ctx.font = obj.size + 'px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = obj.color;
+  ctx.fillText(obj.text, W / 2, y);
+  const tw = ctx.measureText(obj.text).width;
+  ctx.globalAlpha = 0.35;
+  ctx.strokeStyle = obj.color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - tw / 2, y + obj.size + 4);
+  ctx.lineTo(W / 2 + tw / 2, y + obj.size + 4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawObjectiveMarker(ctx, state) {
+  const obj = objectiveState(state);
+  const target = obj.target;
+  if (!target) return;
+  const ship = state.ship || {};
+  const cam = state.cam || { x: 0, y: 0, zoom: 1 };
+  const W = (CFG.DESIGN && CFG.DESIGN.width) || 1280;
+  const H = (CFG.DESIGN && CFG.DESIGN.height) || 800;
+  const tx = Number(target.x) || 0;
+  const ty = Number(target.y) || 0;
+  const sx = (tx - (Number(cam.x) || 0)) * (Number(cam.zoom) || 1) + W / 2;
+  const sy = (ty - (Number(cam.y) || 0)) * (Number(cam.zoom) || 1) + H / 2;
+  const margin = 28;
+  if (sx >= margin && sx <= W - margin && sy >= margin && sy <= H - margin) return;
+  const dx = tx - (Number(ship.x) || 0);
+  const dy = ty - (Number(ship.y) || 0);
+  const dist = Math.hypot(dx, dy);
+  if (dist <= 0.001) return;
+  const cx = W / 2;
+  const cy = H / 2;
+  const vx = sx - cx;
+  const vy = sy - cy;
+  const edgePad = 44;
+  const bounds = { minX: edgePad, maxX: W - edgePad, minY: edgePad + 18, maxY: H - edgePad };
+  let t = Infinity;
+  if (vx > 0) t = Math.min(t, (bounds.maxX - cx) / vx);
+  if (vx < 0) t = Math.min(t, (bounds.minX - cx) / vx);
+  if (vy > 0) t = Math.min(t, (bounds.maxY - cy) / vy);
+  if (vy < 0) t = Math.min(t, (bounds.minY - cy) / vy);
+  if (!Number.isFinite(t) || t <= 0) t = 1;
+  const px = cx + vx * t;
+  const py = cy + vy * t;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const col = target.kind === 'gate' ? PALETTE.gold : PALETTE.green;
+  const size = 8;
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = col;
+  ctx.fillStyle = col;
+  ctx.lineWidth = 1.5;
+  // short line pointing inward from edge marker
+  ctx.beginPath();
+  ctx.moveTo(px - nx * 14, py - ny * 14);
+  ctx.lineTo(px - nx * 2, py - ny * 2);
+  ctx.stroke();
+  // arrow chevron pointing toward target
+  const ax = px;
+  const ay = py;
+  const pxp = -ny;
+  const pyp = nx;
+  ctx.beginPath();
+  ctx.moveTo(ax + nx * size, ay + ny * size);
+  ctx.lineTo(ax - nx * size * 0.6 + pxp * size * 0.7, ay - ny * size * 0.6 + pyp * size * 0.7);
+  ctx.moveTo(ax + nx * size, ay + ny * size);
+  ctx.lineTo(ax - nx * size * 0.6 - pxp * size * 0.7, ay - ny * size * 0.6 - pyp * size * 0.7);
+  ctx.stroke();
+  // distance label
+  ctx.globalAlpha = 0.95;
+  ctx.font = '14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lx = px - nx * 26;
+  const ly = py - ny * 26;
+  ctx.fillText(Math.round(dist) + 'm', lx, ly);
+  ctx.restore();
+}
+
 function text(ctx, str, x, y, px, color, align = 'left', alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -72,9 +230,12 @@ export function drawHUD(ctx, state) {
   const world = state.world || null;
   const time = Number(state.time) || 0;
 
+  drawObjectiveBanner(ctx, state);
+  drawObjectiveMarker(ctx, state);
+
   // Panel 1: left top. Label, then the measurement — never one flat wall of mono.
   const px = 24;
-  let py = 24;
+  let py = 44;
 
   // FUEL — the reserve that decides the run, so it alone carries the amber
   label(ctx, 'FUEL', px, py, PALETTE.cyan, 'left', 0.5);

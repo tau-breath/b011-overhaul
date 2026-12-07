@@ -3,6 +3,8 @@
 // press between two fixed steps is never lost and never fires twice. A left click on the canvas
 // counts as confirm, which starts the game from the title screen.
 
+import { CFG } from './config.js';
+
 const LEFT = new Set(['ArrowLeft', 'KeyA']);
 const RIGHT = new Set(['ArrowRight', 'KeyD']);
 const THRUST = new Set(['KeyW', 'ArrowUp']);
@@ -18,6 +20,19 @@ const ROUTE_A = new Set(['Digit1', 'Numpad1']);
 const ROUTE_B = new Set(['Digit2', 'Numpad2']);
 const ROUTE_C = new Set(['Digit3', 'Numpad3']);
 const ROUTE_D = new Set(['Digit4', 'Numpad4']);
+
+function toDesign(target, clientX, clientY) {
+  const rect = target.getBoundingClientRect();
+  const w = rect.width || 1;
+  const h = rect.height || 1;
+  const scale = Math.min(w / CFG.DESIGN.width, h / CFG.DESIGN.height);
+  const ox = (w - CFG.DESIGN.width * scale) / 2;
+  const oy = (h - CFG.DESIGN.height * scale) / 2;
+  return {
+    x: (clientX - rect.left - ox) / scale,
+    y: (clientY - rect.top - oy) / scale,
+  };
+}
 
 export function createInput(target) {
   let left = false;
@@ -38,6 +53,10 @@ export function createInput(target) {
   let routeCPressed = false;
   let routeDPressed = false;
   let settlePressed = false;
+  let mouseX = 0;
+  let mouseY = 0;
+  let pointerDown = false;
+  let clickPressed = false;
 
   const state = {
     get thrust() {
@@ -109,6 +128,20 @@ export function createInput(target) {
       routeDPressed = false;
       return pressed;
     },
+    get mouseX() {
+      return mouseX;
+    },
+    get mouseY() {
+      return mouseY;
+    },
+    get pointerDown() {
+      return pointerDown;
+    },
+    get click() {
+      const pressed = clickPressed;
+      clickPressed = false;
+      return pressed;
+    },
   };
 
   function onKeyDown(event) {
@@ -177,14 +210,45 @@ export function createInput(target) {
     repair = false;
   }
 
+  function updatePointer(event) {
+    const p = toDesign(target, event.clientX, event.clientY);
+    mouseX = p.x;
+    mouseY = p.y;
+  }
+
+  function onPointerMove(event) {
+    updatePointer(event);
+  }
+
   function onPointerDown(event) {
-    if (event.button === 0 || event.pointerType !== 'mouse') confirmPressed = true;
+    updatePointer(event);
+    if (event.button === 0) {
+      pointerDown = true;
+      clickPressed = true;
+    }
+  }
+
+  function onPointerUp(event) {
+    updatePointer(event);
+    if (event.button === 0) pointerDown = false;
+  }
+
+  function onPointerLeave() {
+    pointerDown = false;
+  }
+
+  function onClick(event) {
+    updatePointer(event);
   }
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
+  target.addEventListener('pointermove', onPointerMove);
   target.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointerup', onPointerUp);
+  target.addEventListener('pointerleave', onPointerLeave);
+  target.addEventListener('click', onClick);
 
   return {
     state,
@@ -207,12 +271,20 @@ export function createInput(target) {
       routeCPressed = false;
       routeDPressed = false;
       settlePressed = false;
+      pointerDown = false;
+    },
+    setCursor(hovered) {
+      try { target.style.cursor = hovered ? 'pointer' : ''; } catch (e) {}
     },
     dispose() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      target.removeEventListener('pointermove', onPointerMove);
       target.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      target.removeEventListener('pointerleave', onPointerLeave);
+      target.removeEventListener('click', onClick);
     },
   };
 }
