@@ -38,6 +38,7 @@ state.world = buildSector(state.seed);
 // world.js reads the ship for storm hits and the gate; scan.js logs discoveries into world.log.
 state.world.ship = state.ship;
 state.world.log = state.log;
+seedLog();
 
 /** Each expedition moves the seed on, so a restart is a new sector. */
 function nextSeed(current) {
@@ -55,6 +56,7 @@ function resetRun() {
   lowFuelWarned = false;
   state.cam = { x: state.ship.x, y: state.ship.y, zoom: CFG.ZOOM_MAX };
   state.log.length = 0;
+  seedLog();
   state.popups.length = 0;
   state.guide = { active: false, step: 0, t: 0 };
   state.stats = { bodies: 0, contracts: 0, settled: false };
@@ -186,6 +188,23 @@ function updateStats() {
   state.stats.contracts = contracts;
 }
 
+/** The contacts already known at run start, so the HUD and the debrief open with them. */
+function seedLog() {
+  state.log.length = 0;
+  for (const body of state.world.bodies) {
+    if (!body || body.kind === 'star' || body.revealed !== true) continue;
+    const spots = state.world.hotspots.filter((spot) => spot && spot.bodyId === body.id).length;
+    state.log.push({
+      name: body.name ?? body.id ?? 'UNKNOWN',
+      kind: body.kind ?? 'body',
+      resource: body.resource ?? null,
+      distance: Math.round(Math.hypot(body.x - state.ship.x, body.y - state.ship.y)),
+      amount: spots,
+    });
+  }
+  while (state.log.length > CFG.LOG_MAX) state.log.shift();
+}
+
 /** Read one-shot edges and move the screen machine; held keys are read by stepFlight. */
 function handleEdges(input) {
   if (input.pause) {
@@ -193,7 +212,12 @@ function handleEdges(input) {
     else if (state.screen === SCREENS.paused) state.screen = SCREENS.play;
   }
 
-  if (state.screen === SCREENS.play && input.settle && state.world.dockReady) doSettle();
+  // ENTER inside the settle ring ends the run here; that same press must not also advance the debrief.
+  if (state.screen === SCREENS.play && input.settle && state.world.dockReady) {
+    doSettle();
+    input.reset();
+    return;
+  }
 
   // 1-4: flight picks a leg, the title/debrief/hangar buy a fitting.
   const digit = [input.routeA, input.routeB, input.routeC, input.routeD].findIndex(Boolean);
