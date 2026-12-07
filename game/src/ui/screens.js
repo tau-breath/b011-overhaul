@@ -5,6 +5,7 @@ import { drawHangar } from './hangar.js';
 import { setScene } from '../audio.js';
 
 const FONT = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+const SERIF = 'Georgia, "DejaVu Serif", "Liberation Serif", "Times New Roman", serif';
 
 function setFont(ctx, px, alpha, color, align, baseline) {
   ctx.globalAlpha = alpha;
@@ -12,6 +13,15 @@ function setFont(ctx, px, alpha, color, align, baseline) {
   ctx.font = px + 'px ' + FONT;
   ctx.textAlign = align || 'left';
   ctx.textBaseline = baseline || 'top';
+}
+
+function setSerif(ctx, px, alpha, color, align, baseline) {
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.font = px + 'px ' + SERIF;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = baseline || 'top';
+  ctx.letterSpacing = '0px';
 }
 
 function fillRect(ctx, x, y, w, h, color, alpha) {
@@ -181,63 +191,72 @@ function drawTitleBackground(ctx, state, W, H) {
   fillRect(ctx, 0, 0, W, H, PALETTE.space, 0.45);
 }
 
+function titleLabel(ctx, str, x, y, color, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha == null ? 0.55 : alpha;
+  ctx.fillStyle = color || PALETTE.cyan;
+  ctx.font = '10px ' + FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.letterSpacing = '1.8px';
+  ctx.fillText(String(str), x, y);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+}
+
 function drawTitle(ctx, state, W, H) {
   drawTitleBackground(ctx, state, W, H);
   const meta = (state && state.meta) || { runs: 0, best: 0, credits: 0, modules: {} };
 
-  // Title
-  ctx.save();
-  ctx.shadowBlur = 24;
-  ctx.shadowColor = PALETTE.cyan;
-  setFont(ctx, 64, 1, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('DRIFT SURVEY', 96, 250);
-  ctx.restore();
+  // The name is set as a plaque on the hull: serif caps, no glow, a rule that measures it.
+  setSerif(ctx, 74, 1, PALETTE.cyan, 'left', 'alphabetic');
+  ctx.letterSpacing = '-1px';
+  ctx.fillText('DRIFT SURVEY', 92, 268);
+  ctx.letterSpacing = '0px';
+  line(ctx, 96, 288, 96 + 344, 288, PALETTE.gold, 0.8, 2);
+  titleLabel(ctx, 'DEEP SPACE EXPEDITION · KEPLER GATE', 98, 302, PALETTE.gold, 0.9);
 
-  setFont(ctx, 18, 1, PALETTE.gold, 'left', 'alphabetic');
-  ctx.fillText('DEEP SPACE EXPEDITION', 96, 286);
-
-  line(ctx, 96, 304, 416, 304, PALETTE.cyan, 0.5, 1.5);
-
-  setFont(ctx, 22, blinkAlpha(state && state.time, 4), PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('PRESS ENTER', 96, 380);
-  setFont(ctx, 14, 0.8, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('OR CLICK TO LAUNCH', 96, 402);
+  setFont(ctx, 20, blinkAlpha(state && state.time, 4), PALETTE.cyan, 'left', 'alphabetic');
+  ctx.fillText('PRESS ENTER', 96, 392);
+  titleLabel(ctx, 'OR CLICK TO LAUNCH', 98, 404, PALETTE.cyan, 0.6);
 
   const runs = Math.floor(Number(meta.runs) || 0);
   const best = Math.floor(Number(meta.best) || 0);
   const credits = Math.floor(Number(meta.credits) || 0);
-  setFont(ctx, 16, 0.9, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('RUNS ' + runs + ' · BEST ' + best + ' CR · HANGAR ' + credits + ' CR', 96, 440);
+  titleLabel(ctx, 'RUNS', 96, 448, PALETTE.cyan, 0.45);
+  setFont(ctx, 15, 0.95, PALETTE.cyan, 'left', 'top');
+  ctx.fillText(String(runs), 96, 460);
+  titleLabel(ctx, 'BEST', 168, 448, PALETTE.cyan, 0.45);
+  setFont(ctx, 15, 0.95, PALETTE.cyan, 'left', 'top');
+  ctx.fillText(best + ' CR', 168, 460);
+  titleLabel(ctx, 'HANGAR', 272, 448, PALETTE.cyan, 0.45);
+  setFont(ctx, 15, 0.95, PALETTE.gold, 'left', 'top');
+  ctx.fillText(credits + ' CR', 272, 460);
 
-  // Controls block: draw HINT_LINES as-is in two columns
+  // Controls: two measured columns, key in amber, action in the reading colour.
   const leftX = 96;
   const rightX = 420;
-  const startY = 500;
-  const lineH = 20;
+  const startY = 516;
+  const lineH = 21;
   const half = Math.ceil(HINT_LINES.length / 2);
   for (let i = 0; i < HINT_LINES.length; i++) {
     const col = i < half ? 0 : 1;
     const row = i < half ? i : i - half;
     const x = col === 0 ? leftX : rightX;
     const y = startY + row * lineH;
-    setFont(ctx, 14, 0.85, PALETTE.cyan, 'left', 'top');
-    ctx.fillText('· ' + HINT_LINES[i], x, y);
+    setFont(ctx, 12, 0.62, PALETTE.cyan, 'left', 'top');
+    ctx.fillText(HINT_LINES[i], x, y);
   }
 
-  // Fittings line
   const fitted = [];
   const mods = Array.isArray(CFG.MODULES) ? CFG.MODULES : [];
   for (let i = 0; i < mods.length; i++) {
     const mod = mods[i];
-    if (mod && meta.modules && Number(meta.modules[mod.id]) > 0) {
-      fitted.push(String(mod.name || mod.id));
-    }
+    if (mod && meta.modules && Number(meta.modules[mod.id]) > 0) fitted.push(String(mod.name || mod.id));
   }
-  const fittedText = 'FITTED: ' + (fitted.length ? fitted.join(' · ') : 'NONE');
-  setFont(ctx, 14, 0.85, PALETTE.gold, 'left', 'alphabetic');
-  ctx.fillText(fittedText, 96, 610);
-  setFont(ctx, 14, 0.7, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('1-4 FIT MODULES AT THE HANGAR', 96, 632);
+  titleLabel(ctx, 'FITTED MODULES', 96, 612, PALETTE.cyan, 0.45);
+  setFont(ctx, 13, 0.9, fitted.length ? PALETTE.green : PALETTE.cyan, 'left', 'top');
+  ctx.fillText(fitted.length ? fitted.join(' · ') : 'NONE · 1-4 TO FIT AT THE HANGAR', 96, 624);
 }
 
 function drawGuide(ctx, state, W, H) {
@@ -249,13 +268,13 @@ function drawGuide(ctx, state, W, H) {
   fillRect(ctx, px, py, panelW, panelH, PALETTE.space, 0.45);
   rectStroke(ctx, px, py, panelW, panelH, PALETTE.cyan, 0.5, 1.5);
 
-  setFont(ctx, 30, 1, PALETTE.cyan, 'center', 'top');
+  setSerif(ctx, 34, 1, PALETTE.cyan, 'center', 'top');
   ctx.fillText('FLIGHT SCHOOL', W / 2, py + 28);
 
   const lines = [
     '1 SPACE fires the survey ring (costs 2 fuel) and reveals orbits and hotspots.',
-    '2 Dive close to a planet inside its purple band with the engine off — a slingshot adds speed for free.',
-    '3 Cut a green hotspot at 120-320 u/s. Never stop: speed IS the drill.',
+    '2 Dive close to a planet inside its gravity band with the engine off — a slingshot adds speed for free.',
+    '3 Cut a hotspot at 120-320 u/s. Never stop: speed IS the drill.',
     '4 F buys fuel, R repairs hull, both within 140 u of the gate. ENTER inside 70 u settles the run.',
   ];
 
@@ -282,7 +301,7 @@ function drawGuide(ctx, state, W, H) {
 
 function drawPaused(ctx, state, W, H) {
   fillRect(ctx, 0, 0, W, H, PALETTE.space, 0.62);
-  setFont(ctx, 44, 1, PALETTE.cyan, 'center', 'alphabetic');
+  setSerif(ctx, 48, 1, PALETTE.cyan, 'center', 'alphabetic');
   ctx.fillText('PAUSED', W / 2, 330);
   setFont(ctx, 18, 0.95, PALETTE.cyan, 'center', 'alphabetic');
   ctx.fillText('ENTER / ESC · RESUME', W / 2, 374);
@@ -295,12 +314,8 @@ function drawPaused(ctx, state, W, H) {
 
 function drawTow(ctx, state, W, H) {
   fillRect(ctx, 0, 0, W, H, PALETTE.space, 0.78);
-  ctx.save();
-  ctx.shadowBlur = 18;
-  ctx.shadowColor = PALETTE.gold;
-  setFont(ctx, 44, 1, PALETTE.gold, 'center', 'alphabetic');
+  setSerif(ctx, 46, 1, PALETTE.gold, 'center', 'alphabetic');
   ctx.fillText('EMERGENCY TOW', W / 2, 300);
-  ctx.restore();
   setFont(ctx, 18, 1, PALETTE.red, 'center', 'alphabetic');
   ctx.fillText('HULL OR FUEL LOST — 50% OF CARGO JETTISONED', W / 2, 360);
   setFont(ctx, 16, 0.75, PALETTE.cyan, 'center', 'alphabetic');

@@ -3,14 +3,16 @@
 // Conventions: distances in world units (u), time in seconds, speed u/s, acceleration u/s^2,
 // angles in radians, credits in CR. Nothing below depends on the display resolution.
 
-/** The six-colour palette. No other hex value may be drawn (WT4 probe checks this). */
+/** The six-colour palette of a survey console: warm black, bone, sodium amber, oxidised
+ *  slate, rust and sage. No other hex value may be drawn (WT4 probe checks this), and no
+ *  neon: the accent earns its force by being rare, not by glowing. */
 export const PALETTE = {
-  space: '#0B0C10', // background, PNG-friendly black
-  gold: '#F2A900', // stars, heat damage zone, warnings
-  cyan: '#00FFFF', // player hull outline, thrust trail, positive UI
-  purple: '#9D4EDD', // gravity field, slingshot band
-  red: '#FF3366', // damage, hull loss, critical UI
-  green: '#00FF9D', // fly-by hotspot, cargo
+  space: '#0B0D0B', // canvas: warm near-black, the dark of an unlit cabin
+  gold: '#E3A046', // sodium lamp amber: stars, credits, heat, the chosen route
+  cyan: '#E5DDC9', // bone: hull outline, thrust trail, primary text and rules
+  purple: '#5F7F8C', // oxidised slate: gravity wells, orbits, secondary data
+  red: '#C2563E', // rust: damage, hull loss, critical UI
+  green: '#8FAE8B', // sage: cargo, hotspots, fitted modules
 };
 
 /** Palette as an ordered list (probe/serialisation help; solid fills must use PALETTE keys). */

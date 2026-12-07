@@ -1,6 +1,9 @@
 import { CFG, PALETTE } from '../config.js';
 
+// Two voices, one console: a serif for the ship's plaques and headings, the mono for
+// measured values only. Nothing else sets a family.
 const FONT = 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+const SERIF = 'Georgia, "DejaVu Serif", "Liberation Serif", "Times New Roman", serif';
 
 function setFont(ctx, px, alpha, color, align, baseline) {
   ctx.globalAlpha = alpha;
@@ -8,6 +11,38 @@ function setFont(ctx, px, alpha, color, align, baseline) {
   ctx.font = px + 'px ' + FONT;
   ctx.textAlign = align || 'left';
   ctx.textBaseline = baseline || 'top';
+  ctx.letterSpacing = '0px';
+}
+
+function setSerif(ctx, px, alpha, color, align, baseline) {
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.font = px + 'px ' + SERIF;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = baseline || 'top';
+  ctx.letterSpacing = '0px';
+}
+
+// A 10px stencilled label: spaced caps, never the same weight as a value.
+function label(ctx, str, x, y, color, align, alpha) {
+  ctx.globalAlpha = alpha == null ? 0.55 : alpha;
+  ctx.fillStyle = color || PALETTE.cyan;
+  ctx.font = '10px ' + FONT;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'top';
+  ctx.letterSpacing = '1.6px';
+  ctx.fillText(String(str), x, y);
+  ctx.letterSpacing = '0px';
+}
+
+function value(ctx, str, x, y, px, color, align, alpha) {
+  ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.fillStyle = color || PALETTE.cyan;
+  ctx.font = px + 'px ' + FONT;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'top';
+  ctx.letterSpacing = '0px';
+  ctx.fillText(String(str), x, y);
 }
 
 function line(ctx, x1, y1, x2, y2, color, alpha, width) {
@@ -55,6 +90,24 @@ function circle(ctx, x, y, r, color, alpha, stroke, width) {
   ctx.restore();
 }
 
+// Corner ticks turn a rectangle into a drafting plate without drawing a glowing card.
+function plate(ctx, x, y, w, h, accent, accentAlpha) {
+  fillRect(ctx, x, y, w, h, PALETTE.space, 0.5);
+  rectStroke(ctx, x, y, w, h, PALETTE.cyan, 0.16, 1);
+  const t = 9;
+  ctx.save();
+  ctx.globalAlpha = accentAlpha == null ? 0.55 : accentAlpha;
+  ctx.strokeStyle = accent || PALETTE.gold;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y + t); ctx.lineTo(x, y); ctx.lineTo(x + t, y);
+  ctx.moveTo(x + w - t, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + t);
+  ctx.moveTo(x + w, y + h - t); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - t, y + h);
+  ctx.moveTo(x + t, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - t);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function wrapText(ctx, text, maxWidth) {
   const words = String(text || '').split(' ');
   const lines = [];
@@ -80,9 +133,9 @@ function bodyColor(kind) {
 }
 
 function bodyRadius(kind) {
-  if (kind === 'star') return 14;
-  if (kind === 'planet') return 10;
-  return 8;
+  if (kind === 'star') return 13;
+  if (kind === 'planet') return 9;
+  return 7;
 }
 
 function findBody(world, id) {
@@ -99,6 +152,47 @@ function routeBodyId(world, legId) {
   return r ? r.bodyId : null;
 }
 
+function riskPercent(route) {
+  const raw = route && route.risk != null ? String(route.risk) : '?';
+  const num = parseFloat(raw);
+  return { text: raw.indexOf('%') >= 0 ? raw : raw + '%', hot: Number.isFinite(num) && num >= 0.5 };
+}
+
+// One leg is a plaque: heading, then four measured cells. The cells are fixed-width, so a
+// long number can never run past the plate and into its neighbour.
+function drawLeg(ctx, world, id, x, y, selected) {
+  const routes = world && world.routes ? world.routes : null;
+  const route = routes && routes[id] ? routes[id] : null;
+  const w = 320;
+  const h = 82;
+  const accent = selected ? PALETTE.gold : PALETTE.cyan;
+  plate(ctx, x, y, w, h, accent, selected ? 0.9 : 0.28);
+  if (selected) fillRect(ctx, x, y, w, 2, PALETTE.gold, 0.9);
+
+  const target = route ? findBody(world, route.bodyId) : null;
+  const bodyName = target ? String(target.name || target.id || 'UNKNOWN') : 'NO CONTACT';
+  setSerif(ctx, 17, 1, selected ? PALETTE.cyan : PALETTE.cyan, 'left', 'alphabetic');
+  ctx.fillText('LEG ' + id, x + 14, y + 26);
+  value(ctx, bodyName, x + w - 14, y + 12, 11, PALETTE.cyan, 'right', 0.6);
+  line(ctx, x + 14, y + 34, x + w - 14, y + 34, PALETTE.cyan, 0.14, 1);
+
+  const risk = riskPercent(route);
+  const cells = [
+    { k: 'FUEL', v: route && route.fuel != null ? String(route.fuel) : '?' },
+    { k: 'TIME', v: route && route.time != null ? String(route.time) + (String(route.time).indexOf('s') >= 0 ? '' : 's') : '?' },
+    { k: 'CARGO', v: route && route.cargo != null ? String(route.cargo) : '?' },
+    { k: 'RISK', v: risk.text },
+  ];
+  const cellW = (w - 28) / 4;
+  for (let i = 0; i < cells.length; i++) {
+    const cx = x + 14 + i * cellW;
+    label(ctx, cells[i].k, cx, y + 44, PALETTE.cyan, 'left', 0.45);
+    const hot = cells[i].k === 'RISK' && risk.hot;
+    value(ctx, cells[i].v, cx, y + 58, 16, hot ? PALETTE.red : PALETTE.cyan, 'left', 1);
+    if (i > 0) line(ctx, cx - 6, y + 44, cx - 6, y + 74, PALETTE.cyan, 0.1, 1);
+  }
+}
+
 export function drawHangar(ctx, state) {
   if (!ctx || !state) return;
   const W = (CFG.DESIGN && CFG.DESIGN.width) || 1280;
@@ -107,56 +201,43 @@ export function drawHangar(ctx, state) {
   const meta = state.meta || { credits: 0, runs: 0, best: 0, modules: {} };
   const modules = (meta && meta.modules) || {};
 
-  // 1. Background
+  // 1. Ground: one flat field, no grid. The chart frame does the work instead.
   fillRect(ctx, 0, 0, W, H, PALETTE.space, 1);
 
-  // faint grid every 80px
-  ctx.save();
-  ctx.globalAlpha = 0.12;
-  ctx.strokeStyle = PALETTE.purple;
-  ctx.lineWidth = 1;
-  for (let x = 0; x <= W; x += 80) {
-    ctx.beginPath();
-    ctx.moveTo(x + 0.5, 0);
-    ctx.lineTo(x + 0.5, H);
-    ctx.stroke();
+  // plotted chart frame with a tick scale along its foot
+  const fx = 40;
+  const fy = 112;
+  const fw = 700;
+  const fh = 452;
+  line(ctx, fx, fy, fx + fw, fy, PALETTE.cyan, 0.14, 1);
+  line(ctx, fx, fy, fx, fy + fh, PALETTE.cyan, 0.14, 1);
+  for (let i = 0; i <= 10; i++) {
+    const ty = fy + (fh / 10) * i;
+    line(ctx, fx - 5, ty, fx, ty, PALETTE.cyan, 0.22, 1);
+    if (i % 5 === 0) label(ctx, String((10 - i) * 400), fx - 10, ty - 5, PALETTE.cyan, 'right', 0.35);
   }
-  for (let y = 0; y <= H; y += 80) {
-    ctx.beginPath();
-    ctx.moveTo(0, y + 0.5);
-    ctx.lineTo(W, y + 0.5);
-    ctx.stroke();
+  for (let i = 0; i <= 10; i++) {
+    const tx = fx + (fw / 10) * i;
+    line(ctx, tx, fy + fh, tx, fy + fh + 5, PALETTE.cyan, 0.22, 1);
   }
-  ctx.restore();
 
-  // soft radial glow behind node map (3 concentric circles)
-  const gx = 380;
-  const gy = 300;
-  circle(ctx, gx, gy, 260, PALETTE.purple, 0.05, false, 1);
-  circle(ctx, gx, gy, 170, PALETTE.purple, 0.08, false, 1);
-  circle(ctx, gx, gy, 90, PALETTE.purple, 0.12, false, 1);
-
-  // 2. Header
-  setFont(ctx, 34, 1, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('HANGAR', 48, 64);
-  const runNum = (Number(meta.runs) || 0) + 1;
-  setFont(ctx, 14, 0.7, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('DRY DOCK · RUN ' + runNum, 48, 86);
+  // 2. Header: a plaque, not a kicker above a heading.
+  setSerif(ctx, 38, 1, PALETTE.cyan, 'left', 'alphabetic');
+  ctx.fillText('HANGAR', 48, 74);
+  label(ctx, 'DRY DOCK · RUN ' + ((Number(meta.runs) || 0) + 1), 50, 86, PALETTE.cyan, 'left', 0.5);
 
   const credits = Math.round(Number(meta.credits) || 0);
   const best = Math.round(Number(meta.best) || 0);
-  setFont(ctx, 22, 1, PALETTE.gold, 'right', 'alphabetic');
-  ctx.fillText('CREDITS ' + credits + ' CR', 1232, 58);
-  setFont(ctx, 14, 0.8, PALETTE.gold, 'right', 'alphabetic');
-  ctx.fillText('BEST ' + best + ' CR', 1232, 80);
+  value(ctx, credits + ' CR', 1232, 42, 24, PALETTE.gold, 'right', 1);
+  label(ctx, 'CREDITS · BEST ' + best + ' CR', 1232, 72, PALETTE.gold, 'right', 0.6);
+  line(ctx, 900, 96, 1232, 96, PALETTE.cyan, 0.14, 1);
 
   // 3. Node map
   const gateX = 96;
-  const gateY = 410;
-  circle(ctx, gateX, gateY, 12, PALETTE.cyan, 1, true, 2);
-  circle(ctx, gateX, gateY, 3, PALETTE.cyan, 0.8, false, 1);
-  setFont(ctx, 14, 0.9, PALETTE.cyan, 'center', 'top');
-  ctx.fillText('GATE', gateX, gateY + 16);
+  const gateY = 400;
+  circle(ctx, gateX, gateY, 11, PALETTE.cyan, 0.9, true, 1.5);
+  circle(ctx, gateX, gateY, 2.5, PALETTE.gold, 1, false, 1);
+  label(ctx, 'GATE', gateX, gateY + 16, PALETTE.cyan, 'center', 0.6);
 
   const bodies = world && Array.isArray(world.bodies) ? world.bodies : [];
   const n = bodies.length;
@@ -165,29 +246,34 @@ export function drawHangar(ctx, state) {
   const routeBId = routeBodyId(world, 'B');
   const nodePos = (i) => ({
     x: 260 + (i / Math.max(1, n - 1)) * 400,
-    y: 300 + Math.sin(i * 1.7) * 110,
+    y: 290 + Math.sin(i * 1.7) * 104,
   });
 
-  // Draw thin lines from gate to each node first
+  // orbit arcs: the field the contacts sit in, drawn as measured arcs rather than a glow
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  ctx.strokeStyle = PALETTE.purple;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 5]);
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(gateX + 120, gateY - 10, 190 + i * 120, -0.9, 0.9);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+
   for (let i = 0; i < n; i++) {
     const p = nodePos(i);
-    line(ctx, gateX, gateY, p.x, p.y, PALETTE.purple, 0.2, 1);
+    line(ctx, gateX, gateY, p.x, p.y, PALETTE.purple, 0.18, 1);
   }
-
-  // Thicker route links
   for (let i = 0; i < n; i++) {
     const b = bodies[i];
     if (!b) continue;
     const p = nodePos(i);
-    if (routeAId != null && b.id === routeAId) {
-      line(ctx, gateX, gateY, p.x, p.y, PALETTE.cyan, 0.85, 2.5);
-    }
-    if (routeBId != null && b.id === routeBId) {
-      line(ctx, gateX, gateY, p.x, p.y, PALETTE.purple, 0.85, 2.5);
-    }
+    if (routeAId != null && b.id === routeAId) line(ctx, gateX, gateY, p.x, p.y, selectedRoute === 'A' ? PALETTE.gold : PALETTE.cyan, 0.8, 2);
+    if (routeBId != null && b.id === routeBId) line(ctx, gateX, gateY, p.x, p.y, selectedRoute === 'B' ? PALETTE.gold : PALETTE.cyan, 0.8, 2);
   }
-
-  // Nodes
   for (let i = 0; i < n; i++) {
     const b = bodies[i] || {};
     const p = nodePos(i);
@@ -195,124 +281,77 @@ export function drawHangar(ctx, state) {
     const r = bodyRadius(kind);
     const col = bodyColor(kind);
     circle(ctx, p.x, p.y, r, col, 0.95, false, 1);
-    circle(ctx, p.x, p.y, r + 4, col, 0.25, true, 1);
-    const name = String(b.name || b.id || 'UNK');
-    setFont(ctx, 14, 0.9, PALETTE.cyan, 'center', 'top');
-    ctx.fillText(name, p.x, p.y + r + 6);
+    circle(ctx, p.x, p.y, r + 4, col, 0.2, true, 1);
+    value(ctx, String(b.name || b.id || 'UNK'), p.x, p.y + r + 6, 11, PALETTE.cyan, 'center', 0.7);
   }
 
-  // LEG panel
-  const legY = 560;
-  setFont(ctx, 14, 0.75, PALETTE.cyan, 'left', 'alphabetic');
-  ctx.fillText('ROUTE LEGS', 48, legY - 10);
-
+  // LEG panels
+  const legY = 588;
+  label(ctx, 'ROUTE LEGS', 48, legY - 18, PALETTE.cyan, 'left', 0.5);
   const routes = world && world.routes ? world.routes : null;
   if (!routes || (!routes.A && !routes.B)) {
-    setFont(ctx, 14, 1, PALETTE.gold, 'left', 'top');
-    ctx.fillText('ROUTE DATA OFFLINE', 48, legY + 10);
+    plate(ctx, 48, legY, 320, 82, PALETTE.gold, 0.5);
+    setSerif(ctx, 17, 1, PALETTE.gold, 'left', 'alphabetic');
+    ctx.fillText('ROUTE DATA OFFLINE', 62, legY + 46);
   } else {
-    const legs = ['A', 'B'];
-    for (let i = 0; i < legs.length; i++) {
-      const id = legs[i];
-      const route = routes[id] || null;
-      const bx = 48 + i * 340;
-      const by = legY;
-      const bw = 320;
-      const bh = 64;
-      const selected = selectedRoute === id;
-      const borderCol = selected ? PALETTE.cyan : (id === 'A' ? PALETTE.cyan : PALETTE.purple);
-      const borderAlpha = selected ? 0.95 : 0.4;
-      fillRect(ctx, bx, by, bw, bh, PALETTE.space, 0.45);
-      rectStroke(ctx, bx, by, bw, bh, borderCol, borderAlpha, selected ? 2 : 1);
-
-      const targetBody = route ? findBody(world, route.bodyId) : null;
-      const bodyName = targetBody ? String(targetBody.name || targetBody.id || 'UNKNOWN') : 'UNKNOWN';
-      setFont(ctx, 16, 1, selected ? PALETTE.cyan : PALETTE.purple, 'left', 'top');
-      ctx.fillText('LEG ' + id + ' -> ' + bodyName, bx + 10, by + 8);
-
-      const fuel = route && route.fuel != null ? String(route.fuel) : '?';
-      const time = route && route.time != null ? String(route.time) : '?';
-      const cargo = route && route.cargo != null ? String(route.cargo) : '?';
-      const risk = route && route.risk != null ? String(route.risk) : '?';
-      const riskStr = String(risk).indexOf('%') >= 0 ? risk : risk + '%';
-      const timeStr = String(time).indexOf('s') >= 0 ? time : time + 's';
-      const stats = 'FUEL ' + fuel + '  TIME ' + timeStr + '  CARGO ' + cargo + '  RISK ' + riskStr;
-      setFont(ctx, 14, 0.85, PALETTE.cyan, 'left', 'top');
-      ctx.fillText(stats, bx + 10, by + 36);
-    }
+    drawLeg(ctx, world, 'A', 48, legY, selectedRoute === 'A');
+    drawLeg(ctx, world, 'B', 388, legY, selectedRoute === 'B');
   }
 
   // Hint under legs
-  setFont(ctx, 14, 0.7, PALETTE.cyan, 'left', 'top');
-  ctx.fillText('IN FLIGHT · 1 / 2 SELECT LEG · ENTER SETTLE AT GATE', 48, 640);
+  label(ctx, 'IN FLIGHT · 1 / 2 SELECT LEG · ENTER SETTLES AT THE GATE', 48, 690, PALETTE.cyan, 'left', 0.45);
 
-  // 4. Module shop
+  // 4. Module bay
   const shopX = 760;
-  const shopY = 130;
+  const shopY = 112;
   const shopW = 472;
-  const shopH = 560;
-  fillRect(ctx, shopX, shopY, shopW, shopH, PALETTE.space, 0.35);
-  rectStroke(ctx, shopX, shopY, shopW, shopH, PALETTE.cyan, 0.3, 1);
-  setFont(ctx, 20, 1, PALETTE.cyan, 'left', 'top');
-  ctx.fillText('MODULE BAY', shopX + 18, shopY + 16);
-  setFont(ctx, 14, 0.7, PALETTE.cyan, 'left', 'top');
-  ctx.fillText('DIGIT 1-4 TO FIT · COST IN CR', shopX + 18, shopY + 42);
+  const shopH = 564;
+  plate(ctx, shopX, shopY, shopW, shopH, PALETTE.gold, 0.45);
+  setSerif(ctx, 22, 1, PALETTE.cyan, 'left', 'alphabetic');
+  ctx.fillText('Module bay', shopX + 20, shopY + 40);
+  label(ctx, 'DIGIT 1-4 TO FIT · COST IN CR', shopX + 20, shopY + 52, PALETTE.cyan, 'left', 0.5);
+  line(ctx, shopX + 20, shopY + 66, shopX + shopW - 20, shopY + 66, PALETTE.cyan, 0.14, 1);
 
   const moduleList = Array.isArray(CFG.MODULES) ? CFG.MODULES : [];
   for (let i = 0; i < moduleList.length; i++) {
     const mod = moduleList[i] || {};
-    const rowY = 210 + i * 86;
-    const rowX = shopX + 18;
-    const rowW = shopW - 36;
+    const rowY = shopY + 82 + i * 118;
+    const rowX = shopX + 20;
+    const rowW = shopW - 40;
     const fitted = Math.max(0, Math.floor(Number(modules[mod.id]) || 0));
     const cost = Number(mod.cost) || 0;
     const affordable = credits >= cost;
-    const nameColor = affordable ? PALETTE.cyan : PALETTE.gold;
 
-    // key badge
-    rectStroke(ctx, rowX, rowY, 26, 26, PALETTE.cyan, 0.8, 1);
-    setFont(ctx, 16, 1, PALETTE.cyan, 'center', 'middle');
-    ctx.fillText(String(i + 1), rowX + 13, rowY + 14);
+    rectStroke(ctx, rowX, rowY, 24, 24, affordable ? PALETTE.gold : PALETTE.cyan, affordable ? 0.85 : 0.3, 1);
+    value(ctx, String(i + 1), rowX + 12, rowY + 5, 13, affordable ? PALETTE.gold : PALETTE.cyan, 'center', 1);
 
-    // name and cost
-    setFont(ctx, 16, 1, nameColor, 'left', 'top');
-    ctx.fillText(String(mod.name || mod.id || 'MODULE'), rowX + 38, rowY);
-    setFont(ctx, 14, 0.9, PALETTE.gold, 'right', 'top');
-    ctx.fillText(String(cost) + ' CR', rowX + rowW, rowY + 1);
+    setSerif(ctx, 18, affordable ? 1 : 0.55, PALETTE.cyan, 'left', 'alphabetic');
+    ctx.fillText(String(mod.name || mod.id || 'MODULE'), rowX + 38, rowY + 19);
+    value(ctx, cost + ' CR', rowX + rowW, rowY + 4, 14, PALETTE.gold, 'right', affordable ? 1 : 0.45);
 
-    // fitted count
-    if (fitted > 0) {
-      setFont(ctx, 14, 0.85, PALETTE.green, 'left', 'top');
-      ctx.fillText('FITTED x' + fitted, rowX + 38, rowY + 20);
-    } else {
-      setFont(ctx, 14, 0.5, PALETTE.cyan, 'left', 'top');
-      ctx.fillText('FITTED x0', rowX + 38, rowY + 20);
-    }
+    label(ctx, fitted > 0 ? 'FITTED ×' + fitted : 'NOT FITTED', rowX + 38, rowY + 28, filledColor(fitted), 'left', fitted > 0 ? 0.8 : 0.4);
 
-    // note (wrapped)
-    setFont(ctx, 14, 0.65, PALETTE.cyan, 'left', 'top');
-    const noteLines = wrapText(ctx, String(mod.note || ''), rowW - 40);
-    const noteLine = noteLines.slice(0, 2).join(' ');
-    ctx.fillText(noteLine, rowX + 38, rowY + 38);
+    setFont(ctx, 12, 0.55, PALETTE.cyan, 'left', 'top');
+    const noteLines = wrapText(ctx, String(mod.note || ''), rowW - 60);
+    ctx.fillText(noteLines[0] || '', rowX + 38, rowY + 48);
 
-    // durability pips
     const pips = Math.max(1, Math.floor(Number(CFG.MODULE_DURABILITY) || 3));
-    const pipY = rowY + 60;
     for (let p = 0; p < pips; p++) {
-      const px = rowX + 38 + p * 14;
+      const px = rowX + 38 + p * 15;
       const filled = p < fitted;
-      fillRect(ctx, px, pipY, 9, 9, filled ? PALETTE.green : PALETTE.purple, filled ? 0.9 : 0.25);
-      rectStroke(ctx, px, pipY, 9, 9, PALETTE.cyan, 0.35, 1);
+      fillRect(ctx, px, rowY + 68, 9, 9, filled ? PALETTE.green : PALETTE.space, filled ? 0.9 : 1);
+      rectStroke(ctx, px, rowY + 68, 9, 9, filled ? PALETTE.green : PALETTE.cyan, filled ? 0.9 : 0.25, 1);
     }
-
-    // row divider
-    line(ctx, rowX, rowY + 80, rowX + rowW, rowY + 80, PALETTE.cyan, 0.12, 1);
+    line(ctx, rowX, rowY + 92, rowX + rowW, rowY + 92, PALETTE.cyan, 0.1, 1);
   }
 
   // 5. Footer
-  const blink = 0.75 + 0.25 * (0.5 + 0.5 * Math.sin((Number(state.time) || 0) * 4));
-  setFont(ctx, 18, blink, PALETTE.cyan, 'center', 'alphabetic');
-  ctx.fillText('PRESS ENTER · LAUNCH NEXT RUN', 640, 748);
-  setFont(ctx, 14, 0.6, PALETTE.cyan, 'center', 'alphabetic');
-  ctx.fillText('F FUEL · R REPAIR IN FLIGHT', 640, 776);
+  const blink = 0.7 + 0.3 * (0.5 + 0.5 * Math.sin((Number(state.time) || 0) * 4));
+  setSerif(ctx, 18, blink, PALETTE.cyan, 'center', 'alphabetic');
+  ctx.fillText('LAUNCH THE NEXT RUN', 640, 748);
+  label(ctx, 'ENTER · F FUEL · R REPAIR IN FLIGHT', 640, 758, PALETTE.cyan, 'center', 0.5);
+}
+
+function filledColor(fitted) {
+  return fitted > 0 ? PALETTE.green : PALETTE.cyan;
 }

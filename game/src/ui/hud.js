@@ -25,6 +25,20 @@ function text(ctx, str, x, y, px, color, align = 'left', alpha = 1) {
   ctx.restore();
 }
 
+// A 10px stencilled label: the HUD separates what a thing is from what it reads.
+function label(ctx, str, x, y, color, align, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha == null ? 0.5 : alpha;
+  ctx.fillStyle = color || PALETTE.cyan;
+  ctx.font = '14px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'top';
+  ctx.letterSpacing = '1.1px';
+  ctx.fillText(String(str), x, y);
+  ctx.letterSpacing = '0px';
+  ctx.restore();
+}
+
 function bar(ctx, x, y, w, h, ratio, fill, alphaTrack = 0.35, alphaFill = 1) {
   ctx.save();
   ctx.globalAlpha = alphaTrack;
@@ -58,43 +72,42 @@ export function drawHUD(ctx, state) {
   const world = state.world || null;
   const time = Number(state.time) || 0;
 
-  // Panel 1: left top (x=24,y=24,width 300)
+  // Panel 1: left top. Label, then the measurement — never one flat wall of mono.
   const px = 24;
   let py = 24;
 
-  // FUEL
-  text(ctx, 'FUEL', px, py, 14, PALETTE.cyan, 'left', 1);
-  py += 16;
+  // FUEL — the reserve that decides the run, so it alone carries the amber
+  label(ctx, 'FUEL', px, py, PALETTE.cyan, 'left', 0.5);
+  py += 14;
   const fuel = Number(ship.fuel) || 0;
   const fuelMax = Number(CFG.FUEL_MAX) || 1;
-  bar(ctx, px, py, 220, 10, fuel / fuelMax, PALETTE.cyan, 0.35, 1);
+  bar(ctx, px, py + 2, 206, 8, fuel / fuelMax, PALETTE.gold, 0.22, 1);
   const fuelTxt = Math.floor(fuel) + '/' + Math.floor(fuelMax);
-  text(ctx, fuelTxt, px + 228, py - 2, 14, PALETTE.cyan, 'left', 1);
-  py += 20;
+  text(ctx, fuelTxt, px + 218, py - 4, 17, PALETTE.gold, 'left', 1);
+  py += 28;
 
   // HULL
-  text(ctx, 'HULL', px, py, 14, PALETTE.cyan, 'left', 1);
-  py += 16;
+  label(ctx, 'HULL', px, py, PALETTE.cyan, 'left', 0.5);
+  py += 14;
   const hull = Number(ship.hull) || 0;
   const hullMax = Number(CFG.HULL_MAX) || 1;
   let hullCol = PALETTE.green;
   if (hull <= 20) hullCol = PALETTE.red;
   else if (hull <= 50) hullCol = PALETTE.gold;
-  bar(ctx, px, py, 220, 10, hull / hullMax, hullCol, 0.35, 1);
-  const hullTxt = Math.floor(hull).toString();
-  text(ctx, hullTxt, px + 228, py - 2, 14, hullCol, 'left', 1);
-  py += 20;
+  bar(ctx, px, py + 2, 206, 8, hull / hullMax, hullCol, 0.22, 1);
+  text(ctx, Math.floor(hull).toString(), px + 218, py - 4, 17, hullCol, 'left', 1);
+  py += 28;
 
   // CARGO
   const cargo = ship.cargo || { units: 0, value: 0 };
   const units = Number(cargo.units) || 0;
   const value = Math.round(Number(cargo.value) || 0);
+  label(ctx, 'CARGO', px, py, PALETTE.cyan, 'left', 0.5);
+  py += 14;
   let cargoStr = units + ' u · ' + value + ' CR';
-  if (units > (Number(CFG.CARGO_OVERLOAD) || 0)) cargoStr += ' OVERLOAD';
-  text(ctx, 'CARGO', px, py, 14, PALETTE.cyan, 'left', 1);
-  py += 16;
-  text(ctx, cargoStr, px, py, 14, PALETTE.cyan, 'left', 1);
-  py += 20;
+  if (units > (Number(CFG.CARGO_OVERLOAD) || 0)) cargoStr += ' · OVERLOAD';
+  text(ctx, cargoStr, px, py, 14, units > (Number(CFG.CARGO_OVERLOAD) || 0) ? PALETTE.red : PALETTE.cyan, 'left', 0.9);
+  py += 26;
 
   // SCORE (local)
   const bodies = Number(state.stats && state.stats.bodies) || 0;
@@ -109,19 +122,21 @@ export function drawHUD(ctx, state) {
         runTime * Number(CFG.TIME_PENALTY || 0),
     ),
   );
-  text(ctx, 'SCORE ' + score, px, py, 14, PALETTE.cyan, 'left', 1);
-  py += 18;
+  label(ctx, 'RUN SCORE', px, py, PALETTE.cyan, 'left', 0.45);
+  py += 14;
+  text(ctx, String(score), px, py, 19, PALETTE.cyan, 'left', 1);
+  py += 26;
 
-  // CREDIT
-  const credit = Math.round(Number(ship.credit) || 0);
-  text(ctx, 'CREDIT ' + credit + ' CR', px, py, 14, PALETTE.cyan, 'left', 1);
+  label(ctx, 'CREDIT', px, py, PALETTE.cyan, 'left', 0.45);
+  text(ctx, Math.round(Number(ship.credit) || 0) + ' CR', px + 58, py, 14, PALETTE.cyan, 'left', 0.8);
 
   // Right top block
   const rx = 1256;
   let ry = 24;
   const speed = Math.hypot(Number(ship.vx) || 0, Number(ship.vy) || 0);
-  text(ctx, 'SPEED ' + Math.round(speed) + ' u/s', rx, ry, 18, PALETTE.cyan, 'right', 1);
-  ry += 24;
+  text(ctx, String(Math.round(speed)), rx, ry - 6, 26, PALETTE.cyan, 'right', 1);
+  label(ctx, 'SPEED u/s', rx, ry + 22, PALETTE.cyan, 'right', 0.45);
+  ry += 46;
 
   // V-WINDOW
   let nearest = null;
@@ -137,8 +152,8 @@ export function drawHUD(ctx, state) {
       }
     }
   }
-  text(ctx, 'V-WINDOW', rx, ry, 14, PALETTE.cyan, 'right', 1);
-  ry += 20;
+  label(ctx, 'V-WINDOW', rx, ry, PALETTE.cyan, 'right', 0.45);
+  ry += 18;
 
   if (nearest && nearestDist <= 600) {
     const vStar = Number(nearest.vStar) || 0;
@@ -171,7 +186,7 @@ export function drawHUD(ctx, state) {
     ctx.fillRect(mx - 1.5, ry - 1, 3, barH + 2);
     ctx.restore();
     ry += barH + 8;
-    text(ctx, 'CUT WINDOW v* ' + Math.round(vStar), rx, ry, 14, PALETTE.cyan, 'right', 1);
+    label(ctx, 'CUT WINDOW · IDEAL ' + Math.round(vStar) + ' u/s', rx, ry, PALETTE.cyan, 'right', 0.45);
     ry += 20;
     // cut hint
     const inMineRange = nearestDist <= (Number(CFG.MINE_RADIUS) || 34) + 60;
@@ -212,7 +227,7 @@ export function drawHUD(ctx, state) {
       const res = entry.resource || '';
       const amt = Number(entry.amount) || 0;
       const line = '· ' + name + ' · ' + kind + (res ? ' · ' + res + ' ' + amt : '');
-      text(ctx, line, logX, logBaseY + (i - start) * 16, 14, PALETTE.cyan, 'left', 1);
+      text(ctx, line, logX, logBaseY + (i - start) * 18, 14, PALETTE.cyan, 'left', 0.85);
     }
   }
 
@@ -224,7 +239,7 @@ export function drawHUD(ctx, state) {
     const widths = HINT_LINES.map((s) => ctx.measureText(s).width);
     const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, HINT_LINES.length - 1);
     let x = CFG.DESIGN.width / 2 - total / 2;
-    ctx.globalAlpha = 0.75;
+    ctx.globalAlpha = 0.5;
     ctx.fillStyle = PALETTE.cyan;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
@@ -239,7 +254,7 @@ export function drawHUD(ctx, state) {
   const mapCx = 1170;
   const mapCy = 690;
   const mapR = 72;
-  text(ctx, 'SECTOR', mapCx, mapCy - mapR - 16, 14, PALETTE.cyan, 'center', 1);
+  label(ctx, 'SECTOR', mapCx, mapCy - mapR - 18, PALETTE.cyan, 'center', 0.45);
   ctx.save();
   ctx.beginPath();
   ctx.arc(mapCx, mapCy, mapR, 0, Math.PI * 2);
