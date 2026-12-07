@@ -1,8 +1,23 @@
 {
   "$comment": "Static media for DRIFT SURVEY. Paths are relative to game/assets/. Only list a file that exists in the same commit: a listed file that 404s is a console error. Keys are what code asks for (getImage/getAudio/getVideo). Groups: images, bgm, sfx, voice, video.",
-  "images": {},
-  "bgm": {},
+  "images": {
+    "title_bg": "images/title_bg.webp",
+    "nebula_bg": "images/nebula_bg.webp"
+  },
+  "bgm": {
+    "bgm_explore": "audio/bgm/bgm_explore.ogg",
+    "bgm_hangar": "audio/bgm/bgm_hangar.ogg"
+  },
   "sfx": {},
-  "voice": {},
-  "video": {}
+  "voice": {
+    "voice_launch": "audio/voice/voice_launch.mp3",
+    "voice_slingshot": "audio/voice/voice_slingshot.mp3",
+    "voice_mine": "audio/voice/voice_mine.mp3",
+    "voice_low_fuel": "audio/voice/voice_low_fuel.mp3",
+    "voice_tow": "audio/voice/voice_tow.mp3",
+    "voice_dock": "audio/voice/voice_dock.mp3"
+  },
+  "video": {
+    "intro_warp": "video/intro_warp.mp4"
+  }
 }
