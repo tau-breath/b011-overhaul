@@ -1,189 +1,309 @@
-// Boot and the one loop. The URL picks a seed and, for screenshots, a scene. The world advances in
-// fixed 1/60 s steps (a slow frame catches up at most five), input is read every frame, and the
-// screen machine follows the mission: title -> play, dock -> report, lost -> lost, pause -> paused.
-// With ?shot= the real loop never starts: shots.js is imported on demand, plays the scene forward,
-// and the renderer paints it twice and sets window.__shotReady so a screenshot can be taken.
+// DRIFT SURVEY — bootstrap, input, camera, fixed 1/60 s loop and the screen machine.
+// The loop reads input once per frame, advances the world in fixed steps (at most CFG.MAX_STEPS
+// per frame), then draws space -> ship -> HUD -> screen. With ?shot=, the loop never starts:
+// the requested scene is staged, painted twice and marked ready for the screenshot tool.
 
-import { STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, stepWorld, cycleRoute, setRoute, completeGuide } from './world.js';
+import { CFG } from './config.js';
+import { SCREENS, createState, createShip, loadMeta, saveMeta } from './state.js';
 import { createInput } from './input.js';
-import { resetHud } from './hud.js';
-import { readHangar, bankHangar, buyModule, HANGAR_MODULES } from './hangar.js';
+import { loadAssets } from './assets.js';
+import { buildSector, stepWorld, selectRoute } from './world.js';
+import { stepFlight } from './flight.js';
+import { fireScan, stepScan } from './scan.js';
+import { stepMining } from './mining.js';
+import { settle, bankHangar, buyModule } from './economy.js';
+import { drawSpace } from './render/space.js';
+import { drawShip } from './render/ship.js';
+import { drawHUD } from './ui/hud.js';
+import { drawScreen } from './ui/screens.js';
 import { playEvent, setThrust, unlockAudio } from './audio.js';
-import {
-  createRenderer,
-  SCREEN_LOST,
-  SCREEN_PAUSED,
-  SCREEN_PLAY,
-  SCREEN_REPORT,
-  SCREEN_TITLE,
-} from './render.js';
-// The capture autopilot is loaded on demand below, so the playable bundle never carries it.
 
-/** Catch up at most five fixed steps in one frame; older time is dropped, not replayed. */
-const MAX_STEPS = 5;
 const DEFAULT_SEED = 7;
 
 const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-let seed = Number.isInteger(seedParam) ? seedParam : DEFAULT_SEED;
+const shot = params.get('shot');
 
 const canvas = document.getElementById('game');
-// The hangar ledger outlives every run: the office's tenth of each settled balance, and the
-// fittings bought with it.
-let hangar = readHangar();
-let world = createWorld(createRandom(seed), hangar);
-world.seed = seed;
-world.hangar = hangar;
-const renderer = createRenderer(canvas);
+const ctx = canvas.getContext('2d');
 
-window.__drift = { world, renderer, hangar };
+const meta = loadMeta();
+const state = createState({
+  seed: Number.isInteger(seedParam) ? seedParam : DEFAULT_SEED,
+  meta,
+  shot,
+});
+state.world = buildSector(state.seed);
 
-/** Each new expedition moves the seed on, so a restart is a different sector and not the same one. */
+/** Each expedition moves the seed on, so a restart is a new sector. */
 function nextSeed(current) {
   return (current * 1664525 + 1013904223) % 1000000007;
 }
 
-function resetWorld() {
-  seed = nextSeed(seed);
-  // A new sector, with whatever the hangar has fitted by now.
-  world = createWorld(createRandom(seed), hangar);
-  world.seed = seed;
-  world.hangar = hangar;
-  resetHud();
-  window.__drift.world = world;
+/** Start a fresh run in the same page: new sector, new ship, hangar fittings kept. */
+function resetRun() {
+  state.seed = nextSeed(state.seed);
+  state.ship = createShip(state.meta);
+  state.world = buildSector(state.seed);
+  state.cam = { x: state.ship.x, y: state.ship.y, zoom: CFG.ZOOM_MAX };
+  state.log.length = 0;
+  state.popups.length = 0;
+  state.guide = { active: false, step: 0, t: 0 };
+  state.stats = { bodies: 0, contracts: 0, settled: false };
+  state.settleRows = null;
+  state.settleTotal = 0;
+  state.runTime = 0;
+  state.frame = 0;
 }
 
-async function runShot(name) {
-  // Capture-only code: a plain play session never downloads this module.
-  const { stageShot } = await import('./shots.js');
-  const screen = stageShot(name, world);
-  renderer.draw(world, screen, performance.now());
-  renderer.draw(world, screen, performance.now());
+/** Settlement fixes the score, then banks the hangar tenth beside it. */
+function doSettle() {
+  const result = settle(state.world, state.ship);
+  state.settleRows = result.rows;
+  state.settleTotal = result.total;
+  state.stats.settled = true;
+  bankHangar(state, result.total);
+  state.meta.guideSeen = true;
+  state.meta.runs += 1;
+  state.meta.best = Math.max(state.meta.best ?? 0, result.total);
+  saveMeta(state.meta);
+  state.screen = SCREENS.debrief;
+  playEvent('settle');
+}
+
+/** Camera eases toward the ship and zooms out with speed. */
+function updateCamera(dt) {
+  const speed = Math.hypot(state.ship.vx, state.ship.vy);
+  const fast = Math.min(1, speed / CFG.ZOOM_SPEED);
+  const targetZoom = CFG.ZOOM_MAX + (CFG.ZOOM_MIN - CFG.ZOOM_MAX) * fast;
+  const k = Math.min(1, dt * CFG.CAM_LERP);
+  state.cam.zoom += (targetZoom - state.cam.zoom) * k;
+  state.cam.x += (state.ship.x - state.cam.x) * k;
+  state.cam.y += (state.ship.y - state.cam.y) * k;
+}
+
+/** One fixed simulation step. Every module appends its own event names for audio and screens. */
+function stepOnce(input) {
+  const events = [];
+
+  // Scan fuel is charged at activation, in the same step it is fired.
+  if (input.scan) {
+    const scan = fireScan(state.world);
+    if (scan.cost > 0) {
+      state.ship.fuel = Math.max(0, state.ship.fuel - scan.cost);
+      events.push('scan');
+    }
+  }
+
+  state.world.events.length = 0;
+  stepWorld(state.world, CFG.STEP);
+  for (const name of state.world.events) events.push(name);
+
+  const flight = stepFlight(
+    state.ship,
+    { thrust: input.thrust, turn: input.turn, fuel: input.fuel, repair: input.repair },
+    state.world,
+    CFG.STEP,
+  );
+  if (flight?.events) events.push(...flight.events);
+
+  stepScan(state.world, CFG.STEP);
+
+  const mined = stepMining(state.ship, state.world, CFG.STEP);
+  if (mined?.hit) events.push('mine');
+  if (mined?.collision) events.push('graze');
+
+  for (const name of events) playEvent(name);
+  setThrust(state.ship.thrusting);
+
+  state.time += CFG.STEP;
+  state.runTime += CFG.STEP;
+  state.frame += 1;
+
+  if (events.includes('tow')) state.screen = SCREENS.tow;
+}
+
+/** Read one-shot edges and move the screen machine; held keys are read by stepFlight. */
+function handleEdges(input) {
+  if (input.pause) {
+    if (state.screen === SCREENS.play) state.screen = SCREENS.paused;
+    else if (state.screen === SCREENS.paused) state.screen = SCREENS.play;
+  }
+
+  if (state.screen === SCREENS.play && input.settle && state.world.dockReady) doSettle();
+
+  // 1-4: flight picks a leg, the title/debrief/hangar buy a fitting.
+  const digit = [input.routeA, input.routeB, input.routeC, input.routeD].findIndex(Boolean);
+  if (digit >= 0) {
+    if (state.screen === SCREENS.play) selectRoute(state.world, digit === 0 ? 'A' : digit === 1 ? 'B' : '');
+    else if (state.screen === SCREENS.title || state.screen === SCREENS.debrief || state.screen === SCREENS.hangar) {
+      const module = CFG.MODULES[digit];
+      if (module) {
+        const bought = buyModule(state, module.id);
+        saveMeta(state.meta);
+        playEvent(bought ? 'buy' : 'deny');
+      }
+    }
+  }
+
+  if (!input.confirm) return;
+  if (state.screen === SCREENS.title) {
+    if (state.meta.guideSeen) {
+      state.screen = SCREENS.play;
+    } else {
+      state.screen = SCREENS.guide;
+      state.guide = { active: true, step: 0, t: 0 };
+    }
+    input.reset();
+  } else if (state.screen === SCREENS.guide) {
+    state.guide.active = false;
+    state.meta.guideSeen = true;
+    saveMeta(state.meta);
+    state.screen = SCREENS.play;
+    input.reset();
+  } else if (state.screen === SCREENS.debrief) {
+    state.screen = SCREENS.hangar;
+    input.reset();
+  } else if (state.screen === SCREENS.hangar || state.screen === SCREENS.tow) {
+    resetRun();
+    state.screen = SCREENS.play;
+    input.reset();
+  } else if (state.screen === SCREENS.paused) {
+    state.screen = SCREENS.play;
+    input.reset();
+  }
+}
+
+function draw(now) {
+  drawSpace(ctx, state.world, state.cam, now / 1000);
+  drawShip(ctx, state.ship, state.cam, now / 1000);
+  const inFlight =
+    state.screen === SCREENS.play || state.screen === SCREENS.guide || state.screen === SCREENS.paused;
+  if (inFlight) drawHUD(ctx, state);
+  drawScreen(ctx, state);
+}
+
+// ---------------------------------------------------------------- shot mode
+// Deterministic scenes for the three screenshots. The world is real; only the clock and the
+// ship's placement are set, so a capture is the same frame every run.
+function stageShot(name) {
+  state.shot = name;
+  if (name === 'title') {
+    state.screen = SCREENS.title;
+    return;
+  }
+  if (name === 'hangar') {
+    state.screen = SCREENS.hangar;
+    state.meta.credits = 900;
+    return;
+  }
+  if (name === 'debrief') {
+    state.settleRows = [
+      { label: 'SURVEYED BODIES', value: CFG.SCORE_BODY * 4 },
+      { label: 'CONTRACT', value: CFG.SCORE_CONTRACT },
+      { label: 'CARGO', value: 168 },
+      { label: 'TIME PENALTY', value: -Math.round(state.runTime * CFG.TIME_PENALTY) },
+    ];
+    state.settleTotal = 642;
+    state.screen = SCREENS.debrief;
+    return;
+  }
+  // 'play' and 'cover': fly a couple of seconds of real world, then place the ship on a hotspot.
+  for (let i = 0; i < 120; i += 1) {
+    state.world.events.length = 0;
+    stepWorld(state.world, CFG.STEP);
+    state.time += CFG.STEP;
+  }
+  const spot = state.world.hotspots?.[0];
+  if (spot) {
+    state.ship.x = spot.x;
+    state.ship.y = spot.y;
+    state.ship.angle = 0.55;
+    state.ship.vx = 228 * Math.cos(0.55);
+    state.ship.vy = 228 * Math.sin(0.55);
+  }
+  state.ship.fuel = 74;
+  state.ship.hull = 86;
+  state.ship.cargo = { units: 18, value: 96 };
+  state.ship.thrusting = true;
+  state.cam = { x: state.ship.x, y: state.ship.y, zoom: CFG.ZOOM_MIN };
+  state.log = [
+    { name: 'KEPLER GATE', kind: 'gate', resource: 'fuel', distance: 0, amount: 0 },
+    { name: 'VELA B', kind: 'planet', resource: 'metal', distance: 120, amount: 6 },
+    { name: 'ASH BELT', kind: 'belt', resource: 'silicate', distance: 64, amount: 3 },
+  ];
+  state.screen = SCREENS.play;
+}
+
+function runShot(name) {
+  stageShot(name);
+  // Two paints: the first may build lazily caches, the second is the frame captured.
+  draw(performance.now());
+  draw(performance.now());
+  document.getElementById('boot')?.classList.add('hidden');
   window.__shotReady = true;
 }
-
+// ------------------------------------------------------------------- game
 function runGame() {
   const input = createInput(canvas);
 
-  // Browsers only allow sound after a gesture; the first key press wakes the context.
   window.addEventListener('keydown', () => unlockAudio(), { once: true });
   window.addEventListener('pointerdown', () => unlockAudio(), { once: true });
 
-  let screen = SCREEN_TITLE;
   let accumulator = 0;
   let last = performance.now();
-  const events = [];
-
-  function stepOnce() {
-    events.length = 0;
-    stepWorld(world, STEP, input.state, events);
-    // The sound reads the same events the rules publish: one source, so sound and rule cannot drift.
-    for (const name of events) playEvent(name);
-    setThrust(world.ship.thrusting);
-    if (events.includes('lost')) {
-      screen = SCREEN_LOST;
-      accumulator = 0;
-    }
-  }
-
-  function handleEdges() {
-    // 1-4 are the hangar keys. In flight 1 and 2 pick a leg and 3 and 4 do nothing; on the title
-    // and the debrief the same four buy the fittings, so the tenth a settled run banks can be spent
-    // on the next. All four are read here every frame, so no press lingers into another screen.
-    const digit = [
-      input.state.routeA,
-      input.state.routeB,
-      input.state.routeC,
-      input.state.routeD,
-    ].findIndex(Boolean);
-    if (screen === SCREEN_PLAY) {
-      if (input.state.routeCycle) cycleRoute(world);
-      if (digit === 0) setRoute(world, 'A');
-      if (digit === 1) setRoute(world, 'B');
-    } else if (screen === SCREEN_TITLE || screen === SCREEN_REPORT) {
-      if (digit >= 0 && digit < HANGAR_MODULES.length) {
-        const result = buyModule(hangar, HANGAR_MODULES[digit].id);
-        world.hangarNote = result.reason;
-        world.hangar = hangar;
-        // The debrief prints the balance it holds, so a fitting bought on the debrief shows at once.
-        world.hangarBalance = hangar.credits;
-      }
-    }
-
-    // Docked at the gate with a log to settle: ENTER banks the mission, F services and W flies on.
-    if (input.state.settle && screen === SCREEN_PLAY && world.dockReady) {
-      // The score is fixed at this instant, so the office's tenth is banked beside it, never inside
-      // it: the run that ends here loses no point to the fitting it buys next.
-      // STEP 4 of the guided opening names ENTER as its finish, so the settle is where it ends.
-      completeGuide(world);
-      const bank = bankHangar(hangar, Number(world.ship.credit) || 0);
-      world.hangarEarn = bank.earn;
-      world.hangarBalance = bank.balance;
-      world.hangarNote = '';
-      world.hangar = hangar;
-      screen = SCREEN_REPORT;
-      accumulator = 0;
-      input.reset();
-      return;
-    }
-
-    if (input.state.pause) {
-      if (screen === SCREEN_PLAY) {
-        screen = SCREEN_PAUSED;
-        accumulator = 0;
-      } else if (screen === SCREEN_PAUSED) {
-        screen = SCREEN_PLAY;
-        accumulator = 0;
-      }
-    }
-
-    if (input.state.confirm) {
-      if (screen === SCREEN_TITLE) {
-        // Fit the hangar's modules on a fresh world of the same sector before the first burn.
-        world = createWorld(createRandom(seed), hangar);
-        world.seed = seed;
-        world.hangar = hangar;
-        resetHud();
-        window.__drift.world = world;
-        screen = SCREEN_PLAY;
-        accumulator = 0;
-        input.reset();
-      } else if (screen === SCREEN_REPORT || screen === SCREEN_LOST) {
-        resetWorld();
-        screen = SCREEN_PLAY;
-        accumulator = 0;
-        input.reset();
-      }
-    }
-  }
+  document.getElementById('boot')?.classList.add('hidden');
 
   function frame(now) {
     requestAnimationFrame(frame);
-    const delta = Math.min((now - last) / 1000, STEP * MAX_STEPS);
+    const delta = Math.min((now - last) / 1000, CFG.STEP * CFG.MAX_STEPS);
     last = now;
 
-    handleEdges();
+    const snapshot = {
+      thrust: input.state.thrust,
+      turn: input.state.turn,
+      scan: input.state.scanPressed,
+      fuel: input.state.refuel,
+      repair: input.state.repair,
+      settle: input.state.settle,
+      pause: input.state.pause,
+      confirm: input.state.confirm,
+      routeA: input.state.routeA,
+      routeB: input.state.routeB,
+      routeC: input.state.routeC,
+      routeD: input.state.routeD,
+      reset: () => input.reset(),
+    };
 
-    if (screen === SCREEN_PLAY) {
-      accumulator = Math.min(accumulator + delta, STEP * MAX_STEPS);
+    handleEdges(snapshot);
+
+    if (state.screen === SCREENS.play || state.screen === SCREENS.guide) {
+      accumulator = Math.min(accumulator + delta, CFG.STEP * CFG.MAX_STEPS);
       let steps = 0;
-      while (accumulator >= STEP && steps < MAX_STEPS && screen === SCREEN_PLAY) {
-        stepOnce();
-        accumulator -= STEP;
+      while (
+        accumulator >= CFG.STEP &&
+        steps < CFG.MAX_STEPS &&
+        (state.screen === SCREENS.play || state.screen === SCREENS.guide)
+      ) {
+        stepOnce(snapshot);
+        accumulator -= CFG.STEP;
         steps += 1;
       }
+      updateCamera(delta);
     } else {
       accumulator = 0;
     }
 
-    renderer.draw(world, screen, now);
+    draw(now);
   }
 
   requestAnimationFrame(frame);
 }
 
-if (shot) runShot(shot).catch((error) => console.error('shot failed', error));
+// Media streams in behind the first frame; procedural fallbacks play until it lands.
+const assetsReady = loadAssets((assets) => {
+  state.assets = assets;
+});
+
+if (shot) assetsReady.then(() => runShot(shot));
 else runGame();

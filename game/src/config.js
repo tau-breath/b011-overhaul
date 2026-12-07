@@ -1,99 +1,137 @@
-// DRIFT SURVEY balance table. Every tunable number that shapes the run lives here so the
-// economy, the thrust feel and the scoring can be retuned without touching game logic. The
-// design resolution is fixed; the stage scales it, so no rule below depends on screen size.
+// DRIFT SURVEY — single source of truth for balance, physics and palette.
+// Every tunable number an expedition depends on lives here (frozen at freeze/v1).
+// Conventions: distances in world units (u), time in seconds, speed u/s, acceleration u/s^2,
+// angles in radians, credits in CR. Nothing below depends on the display resolution.
 
-export const BALANCE = {
-  // Ship reserves: fuel is the mission's one real currency; hull is the other way to lose.
-  FUEL_MAX: 100,
-  HULL_MAX: 100,
-
-  // Thrust model: acceleration in units/s^2, turn rate in rad/s, 0.42/s velocity damping, and the
-  // fuel a powered second costs, so a full tank buys about 62 seconds of full thrust.
-  THRUST: 190,
-  TURN: 2.6,
-  DRAG: 0.42,
-  THRUST_BURN: 1.6,
-
-  // Scan: a ring costs 2 fuel, expands for 1.4 s and reveals every body inside 620 units.
-  SCAN_COST: 2,
-  SCAN_RADIUS: 620,
-  SCAN_TIME: 1.4,
-
-  // Mining: 4 fuel and 1.5 s of holding station within 110 units of a body. The cut breaks at
-  // 60 u/s, and a nudge above that limit is forgiven for 0.9 s, so a well inside a gravity pull
-  // does not cancel a cut the pilot is already holding.
-  MINE_COST: 4,
-  MINE_TIME: 1.5,
-  MINE_RANGE: 110,
-  MINE_SPEED: 60,
-  MINE_SPEED_GRACE: 0.9,
-
-  // Refuelling: hold near a star or station within 140 units to take on 9 fuel per second.
-  REFUEL_RATE: 9,
-  REFUEL_RANGE: 140,
-
-  // Hazards and docking: a storm chips 6 hull per second; docking needs 70 units.
-  STORM_DAMAGE: 6,
-  DOCK_RANGE: 70,
-  // A hostile world pays a hazard premium; the cut is made under fire.
-  HOSTILE_YIELD: 2.2,
-  HOSTILE_HIT: 6,
-  HOSTILE_HIT_EVERY: 0.5,
-  // Fuel runs dry: the ship may still coast. It is lost only once it has stopped out of reach.
-  LOST_SPEED: 2,
-  // Docked at the gate, F services the ship: the tank fills at 2 CR a unit and the hull is patched
-  // at 2.5 CR a point, so coming home whole is a purchase and not a reset.
-  HULL_REPAIR_RATE: 4,
-  HULL_REPAIR_COST: 2.5,
-  // Supply is not free: a station sells fuel at 2 CR a unit, and a star scoops free fuel at 12 a
-  // second while its heat takes 5.8 hull a second off the ship. A tank rescued at a star therefore
-  // costs about half the hull and roughly three fifths of what the pump charges: a bargain for a
-  // pilot who still has hull to spend, and a death sentence below 40 hull.
-  STATION_FUEL_COST: 2,
-  SCOOP_RATE: 12,
-  SCOOP_HEAT: 5.8,
-  SCOOP_RANGE: 120,
-  // Kepler Gate keeps one emergency reserve a run: below this share of the tank it hands out free
-  // fuel once, so an empty tank with an empty account can limp home and earn, while a pilot who
-  // spends it must keep fuel or credit for the way back.
-  EMERGENCY_FUEL_FLOOR: 0.15,
-
-  // Gravity: stars and worlds are wells. The pull is mu / distance^2, capped so a close pass is a
-  // shove and not a wall, and faded out at the rim of the well.
-  GRAV_STAR: 600000,
-  GRAV_WORLD: 18000,
-  GRAV_CAP: 60,
-  GRAV_WELL_STAR: 620,
-  GRAV_WELL_WORLD: 260,
-
-  // Return maths: the projection already flies the ship, so the margin only covers a pilot's slack.
-  RETURN_MARGIN: 1.08,
-
-  // Scoring: start with 24 cr so the first tank of fuel is a choice and not a wall, lose 30 cr per
-  // minute (half a credit a second, so the penalty runs smoothly instead of stepping once a
-  // minute), and bank 60 cr per surveyed body.
-  START_CREDIT: 24,
-  TIME_PENALTY_PER_MIN: 30,
-  SURVEY_BONUS: 60,
-  // One priority contract a run: the marked site pays this on docking once it has been cut.
-  CONTRACT_BONUS: 150,
-
-  // Hangar: between runs the office banks a tenth of the settled balance as hangar credit, after
-  // the score is fixed, and sells four fittings with it. Nothing here can change a settled score.
-  HANGAR_SHARE: 0.1,
-  HANGAR_COST_TANK: 300,
-  HANGAR_COST_REPAIR: 400,
-  HANGAR_TANK_BONUS: 20,
-  HANGAR_REPAIR_FACTOR: 0.8,
-  // A wider ring and a faster hold: both are field comfort, and neither adds or removes a point.
-  HANGAR_COST_SCAN: 350,
-  HANGAR_COST_MINE: 450,
-  HANGAR_SCAN_BONUS: 0.25,
-  HANGAR_MINE_BONUS: 0.35,
+/** The six-colour palette. No other hex value may be drawn (WT4 probe checks this). */
+export const PALETTE = {
+  space: '#0B0C10', // background, PNG-friendly black
+  gold: '#F2A900', // stars, heat damage zone, warnings
+  cyan: '#00FFFF', // player hull outline, thrust trail, positive UI
+  purple: '#9D4EDD', // gravity field, slingshot band
+  red: '#FF3366', // damage, hull loss, critical UI
+  green: '#00FF9D', // fly-by hotspot, cargo
 };
 
-/** Fixed simulation step: 60 updates a second, whatever the display refresh rate. */
-export const STEP = 1 / 60;
+/** Palette as an ordered list (probe/serialisation help; solid fills must use PALETTE keys). */
+export const PALETTE_LIST = Object.values(PALETTE);
 
-/** Design resolution of the stage; the canvas fills this and CSS scales it to the window. */
-export const DESIGN = { width: 1280, height: 800 };
+export const CFG = {
+  // ---- time & stage -------------------------------------------------------
+  STEP: 1 / 60, // fixed simulation step
+  MAX_STEPS: 5, // catch-up cap per rendered frame
+  DESIGN: { width: 1280, height: 800 }, // design resolution; CSS scales the canvas
+
+  // ---- ship reserves ------------------------------------------------------
+  FUEL_MAX: 100,
+  HULL_MAX: 100,
+  START_CREDIT: 24, // enough for one tank, so the first purchase is a choice
+
+  // ---- flight model -------------------------------------------------------
+  THRUST: 190, // u/s^2 at full input
+  TURN: 2.6, // rad/s
+  DRAG: 0.42, // 1/s velocity damping in open space
+  DRAG_IN_WELL: 0.1, // 1/s inside a gravity well (never 0: control must stay possible)
+  THRUST_BURN: 1.6, // fuel units per second of powered flight (100 -> ~62 s)
+  COAST_MIN_SPEED: 2, // below this with no fuel the ship is adrift -> tow
+
+  // ---- gravity ------------------------------------------------------------
+  MU_STAR: 6.0e5,
+  MU_PLANET: 1.8e4,
+  MU_COMET: 2.0e3,
+  GRAV_CAP: 60, // u/s^2 cap on the pull of one body
+  WELL_STAR: 620, // well radius (u)
+  WELL_PLANET: 260,
+
+  // ---- slingshot ----------------------------------------------------------
+  SLING_MAX: 80, // u/s cap on the assist
+  SLING_BAND: 60, // |rp - r_ideal| < 60 u counts as a banded slingshot
+  SLING_FUEL_REFUND: 1, // fuel refunded on a banded slingshot
+
+  // ---- active scan --------------------------------------------------------
+  SCAN_COST: 2, // fuel, charged at activation (never after)
+  SCAN_RADIUS: 800, // u
+  SCAN_TIME: 0.5, // s for the ring to expand 0 -> SCAN_RADIUS
+  SCAN_PREDICT: 5, // s of future orbit drawn
+
+  // ---- fly-by mining (no stopping, ever) ----------------------------------
+  MINE_RADIUS: 34, // hotspot radius (u)
+  MINE_V_MIN: 120, // u/s lower edge of the velocity window
+  MINE_V_MAX: 320, // u/s upper edge of the velocity window
+  MINE_WINDOW: 80, // |v - v*| <= 80 u/s for the hotspot's ideal speed v*
+  MINE_GRAZE_V: 380, // above this a pass is a graze, not a cut
+  MINE_DWELL: 0.1, // passing through the ring faster than this never counts as a pass
+  CARGO_BASE: 4, // cargo units of a pass with precision 0
+  CARGO_PRECISION: 4, // extra units at precision 1 -> 4..8
+  RICH_MULT: 1.6, // high-value hotspot multiplier
+  HOTSPOT_COOLDOWN: 6, // s before the same hotspot can pay again
+  GRAZE_DAMAGE: 2.5, // hull per graze
+  CARGO_OVERLOAD: 150, // cargo units above this slow the ship
+  CARGO_OVERLOAD_THRUST: 0.85, // thrust multiplier while overloaded
+
+  // ---- fuel, repair, upkeep (F is fuel, R is repair, no fallback) ---------
+  FUEL_PRICE: 2, // CR per unit at the gate
+  REPAIR_PRICE: 2.5, // CR per hull point at the gate
+  GATE_RANGE: 140, // u: F/R only inside this
+  SETTLE_RANGE: 70, // u: ENTER settles only inside this
+  UPKEEP: 0.5, // CR per second while flying
+  SCOOP_RANGE: 120, // u from a star
+  SCOOP_RATE: 12, // fuel per second
+  SCOOP_HEAT: 5.8, // hull per second while scooping
+
+  // ---- hazards ------------------------------------------------------------
+  FLARE_CHANCE: 0.15, // per run
+  FLARE_WARN: 1.5, // s of warning before the heat ring expands
+  FLARE_TIME: 3, // s the flare holds
+  FLARE_RADIUS_START: 50,
+  FLARE_RADIUS_END: 120,
+  FLARE_DAMAGE: 18, // hull per second inside the flare ring
+  STORM_DAMAGE: 6, // hull per second inside a storm
+
+  // ---- scoring & settlement ----------------------------------------------
+  SCORE_BODY: 60, // per surveyed body
+  SCORE_CONTRACT: 150, // per completed contract
+  TIME_PENALTY: 0.5, // CR per second of flight time, applied after hull%
+
+  // ---- hangar (meta, never touches a settled score) -----------------------
+  HANGAR_SHARE: 0.1, // tenth of the settled balance banked
+  MODULE_DURABILITY: 3, // runs a fitted module lasts
+  MODULE_LOSS_CHANCE: 0.1, // chance a module is lost when its durability ends
+  MODULES: [
+    { id: 'heatShield', name: 'HEAT SHIELD', cost: 300, note: '5 s of heat immunity, once a run' },
+    { id: 'gravAnchor', name: 'GRAV ANCHOR', cost: 350, note: 'brakes twice as hard inside a well' },
+    { id: 'cargoClamp', name: 'CARGO CLAMP', cost: 250, note: 'no overload penalty' },
+    { id: 'slingTuner', name: 'SLING TUNER', cost: 400, note: 'slingshot band +40 u' },
+  ],
+  HEAT_SHIELD_TIME: 5,
+  SLING_TUNER_BONUS: 40,
+
+  // ---- camera -------------------------------------------------------------
+  ZOOM_MIN: 0.55, // at full cruise speed
+  ZOOM_MAX: 1.35, // at rest
+  ZOOM_SPEED: 700, // u/s at which the camera reaches ZOOM_MIN
+  CAM_LERP: 6, // 1/s easing for camera position and zoom
+
+  // ---- sector generation --------------------------------------------------
+  BODY_MIN: 7,
+  BODY_MAX: 9,
+  STAR_RADIUS: 90,
+  PLANET_RADIUS_MIN: 26,
+  PLANET_RADIUS_MAX: 62,
+  ASTEROID_RADIUS_MIN: 12,
+  ASTEROID_RADIUS_MAX: 26,
+  ORBIT_MIN: 380,
+  ORBIT_MAX: 2400,
+  SECTOR_RADIUS: 2800,
+  GATE_ORBIT: 900,
+  HOTSPOTS_PER_BODY: 2,
+  CONTRACTS_PER_RUN: 1,
+
+  // ---- hud ----------------------------------------------------------------
+  HUD_MIN_PX: 14, // smallest HUD text at design scale
+  LOG_LINES: 3, // discovery lines on the play screen
+  LOG_MAX: 40,
+
+  // ---- persistence --------------------------------------------------------
+  STORE_KEY: 'drift.survey.meta.v1',
+};

@@ -1,0 +1,8 @@
+{
+  "$comment": "Static media for DRIFT SURVEY. Paths are relative to game/assets/. Only list a file that exists in the same commit: a listed file that 404s is a console error. Keys are what code asks for (getImage/getAudio/getVideo). Groups: images, bgm, sfx, voice, video.",
+  "images": {},
+  "bgm": {},
+  "sfx": {},
+  "voice": {},
+  "video": {}
+}

@@ -1,5 +1,5 @@
 [
-  { "name": "1-title.jpg", "query": "?shot=title&seed=11" },
-  { "name": "2-survey.jpg", "query": "?shot=survey&seed=11" },
-  { "name": "3-report.jpg", "query": "?shot=report&seed=11" }
+  { "name": "1-cover.jpg", "query": "?shot=cover&seed=11" },
+  { "name": "2-survey.jpg", "query": "?shot=play&seed=11" },
+  { "name": "3-hangar.jpg", "query": "?shot=hangar&seed=11" }
 ]
