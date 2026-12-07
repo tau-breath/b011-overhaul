@@ -141,6 +141,13 @@ export function drawShip(ctx, ship, cam, t) {
   const cargoUnits = ship?.cargo?.units ?? 0;
   const grazes = ship?.grazes ?? 0;
 
+  // A new run respawns the ship far from the last trail point: drop the stale trail instead of
+  // drawing a streak across the sector.
+  if (trail.length > 0) {
+    const last = trail[trail.length - 1];
+    if (Math.hypot(x - last.x, y - last.y) > 300) trail.length = 0;
+  }
+
   resetIfNeeded(ship);
   const now = t ?? 0;
   const dt = clamp(now - lastT, 0, 0.1);
